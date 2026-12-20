@@ -1,5 +1,5 @@
-// keep-awake 우클릭 팝업 화면: 상태 머리말, 시간 선택지, "디스플레이 꺼짐 허용", "지금 화면 끄기", "잠자기 방지 끄기".
-// props { menu: true, active, until, allowDisplaySleep }. until은 끝나는 시각(초), null이면 무기한.
+// keep-awake 우클릭 팝업 화면: 상태 머리말, 시간 선택지, "디스플레이 꺼짐 허용", "화면 닫아도 유지", "지금 화면 끄기", "잠자기 방지 끄기".
+// props { menu: true, active, pid, until, sleepDisabled, allowDisplaySleep, preventLidSleep }. until은 끝나는 시각(초), null이면 무기한.
 // 여기서는 아무것도 실행하지 않는다: 항목을 고르면 shared("keep-awake.request", { nonce, ... })를 쓰고, 바 인스턴스가 처리한다.
 
 import { div } from "gpui-kit";
@@ -25,7 +25,9 @@ export function renderMenu(handle) {
     else return;
     cx.stop_propagation();
   };
-  const state = p.active ? { until: p.until ?? null, left: p.until != null ? p.until - Date.now() / 1000 : null } : null;
+  const state = p.active
+    ? { pid: p.pid ?? null, until: p.until ?? null, left: p.until != null ? p.until - Date.now() / 1000 : null, sleepDisabled: !!p.sleepDisabled }
+    : null;
   const row = (id, label, onClick) => h_flex().id(id).h(MENU.item).px(8).gap(12).items_center().rounded(6).cursor_pointer()
     .text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(() => onClick())
     .child(div().flex_1().child(label));
@@ -36,6 +38,8 @@ export function renderMenu(handle) {
     .child(div().h(MENU.divider).flex().items_center().child(div().w_full().h(1).bg(t.border)))
     .child(row("display", "디스플레이 꺼짐 허용", () => sendRequest({ action: "display", allow: !p.allowDisplaySleep }))
       .when(!!p.allowDisplaySleep, (e) => e.child(div().text_color(t.accent).child("✓"))))
+    .child(row("lid", "화면 닫아도 유지", () => sendRequest({ action: "lid", prevent: !p.preventLidSleep }))
+      .when(!!p.preventLidSleep, (e) => e.child(div().text_color(t.accent).child("✓"))))
     .child(row("display-off", "지금 화면 끄기", () => sendRequest({ action: "displayOff" })))
     .when(!!p.active, (e) => e.child(row("stop", "잠자기 방지 끄기", () => sendRequest({ action: "stop" }))));
 }
