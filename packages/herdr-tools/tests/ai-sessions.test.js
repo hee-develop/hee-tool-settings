@@ -8,6 +8,7 @@ import {
   CLAUDE_LIST_SCRIPT, CLAUDE_PARSE_SCRIPT, CODEX_SCRIPT, AGY_SCRIPT, AGY_QUERY, RUNNING_SCRIPT,
   parseClaudeList, selectClaudeFiles, claudeIdOf, isCachedSdk, claudeFilesToParse, parseClaudeRecords, claudeItem, parseCodex, parseAgy, parseRunning, isHeadlessArgs, freshProcs, RUNNING_STALE_MS, isModShown,
   mapRunning, buildRows, normalizeFilters, toggleTool, setFilter, activeFilterCount, applyFilters, DEFAULT_FILTERS, PERIOD_OPTIONS, fmtClock, menuHeight, menuDividers, MENU, resumeArgv, pickSpace, fmtAge, folderLabel, placeLabel, clickHint, fileUriToPath, cleanTitle, UNTITLED,
+  parseLstart, normalizeLastUsed, mergeLastUsed, attributeUse, LAST_USED_MAX_AGE_MS, fmtWhen,
 } from "../mods/ai-sessions/logic.js";
 
 const sh = (script, ...args) => execFileSync("/bin/sh", ["-c", script, "ai-sessions", ...args], { encoding: "utf8", maxBuffer: 16 << 20 });
@@ -301,9 +302,9 @@ test("parseRunning: ps 표, Claude sessions(죽은 pid 제외), lsof의 codex ro
   assert.equal(ppid.get(300), 200);
   assert.equal(ppid.size, 5);
   assert.deepEqual(procs, [
-    { tool: "codex", pid: 300, id: U1 },
-    { tool: "agy", pid: 400, id: U2 },
-    { tool: "claude", pid: 200, id: "claude-live" },
+    { tool: "codex", pid: 300, id: U1, started: null },
+    { tool: "agy", pid: 400, id: U2, started: null },
+    { tool: "claude", pid: 200, id: "claude-live", started: null },
   ]);
   assert.deepEqual(parseRunning(undefined), { ppid: new Map(), procs: [] });
 });
@@ -351,7 +352,20 @@ test("parseRunning: #args로 agy -p·--print·-prompt=x와 codex exec 제외, --
 
 test("parseRunning: 옛 #ps 형식(pid ppid만)도 파싱, 시작 시각 비교는 생략", () => {
   const out = lines("#ps", "1 0", "200 1", "#claude", JSON.stringify({ pid: 200, sessionId: "c", procStart: "Fri Dec 11 02:17:40 2026" }));
-  assert.deepEqual(parseRunning(out).procs, [{ tool: "claude", pid: 200, id: "c" }]);
+  assert.deepEqual(parseRunning(out).procs, [{ tool: "claude", pid: 200, id: "c", started: null }]);
+});
+
+test("parseRunning: procs의 started는 ps lstart(UTC)를 epoch ms로", () => {
+  const out = lines("#ps", "1 0", "10 1 Fri Dec  4 02:17:40 2026", "#lsof", "p10", lockN(ID(1)));
+  assert.equal(parseRunning(out).procs[0].started, Date.UTC(2026, 11, 4, 2, 17, 40));
+});
+
+test("parseLstart: 한 자리 날짜의 두 칸 공백, 잘못된 월·형식은 null", () => {
+  assert.equal(parseLstart("Fri Dec 11 02:17:40 2026"), Date.UTC(2026, 11, 11, 2, 17, 40));
+  assert.equal(parseLstart("Mon Nov  2 01:00:00 2026"), Date.UTC(2026, 10, 2, 1, 0, 0));
+  assert.equal(parseLstart("Mon Foo  2 01:00:00 2026"), null);
+  assert.equal(parseLstart("2026-11-02"), null);
+  assert.equal(parseLstart(undefined), null);
 });
 
 test("isHeadlessArgs: agy 플래그 변형, codex 하위 명령, 그 밖의 입력", () => {
@@ -382,7 +396,10 @@ test("RUNNING_SCRIPT: 임시 HOME의 Claude sessions를 읽고 섹션을 낸다(
     const out = sh(RUNNING_SCRIPT, home);
     for (const s of ["#ps", "#claude", "#lsof"]) assert.ok(out.includes(s + "\n"), s);
     const { procs } = parseRunning(out);
-    assert.deepEqual(procs.filter((p) => p.tool === "claude"), [{ tool: "claude", pid: process.pid, id: "me" }]);
+    const mine = procs.filter((p) => p.tool === "claude");
+    assert.deepEqual(mine.map(({ started: _s, ...p }) => p), [{ tool: "claude", pid: process.pid, id: "me" }]);
+    // 실제 ps lstart를 읽어 프로세스 시작 시각을 낸다(지금보다 이르고 하루 안).
+    assert.ok(mine[0].started <= Date.now() && mine[0].started > Date.now() - 86400000, String(mine[0].started));
   } finally { rm(); }
 });
 
@@ -456,6 +473,63 @@ test("buildRows: 최근순, 실행 중 표시, 저장 기록 없는 실행 중 �
   assert.equal(only({ status_ms: null, created_ms: 100 }), 100);
   assert.equal(only({}), 9000);
   assert.deepEqual(buildRows([], new Map([["agy:z", "t9"]]), [], 1)[0].title, UNTITLED);
+  // Herdr 사용 기록이 없으면 at은 mtime, usedAt은 null
+  assert.deepEqual(rows.map((r) => [r.usedAt, r.at]), [[null, 4000], [null, 3000], [null, 1000]]);
+});
+
+test("buildRows: Herdr에서 마지막으로 쓴 시각(lastUsed)이 있으면 그것으로 정렬, 없으면 mtime", () => {
+  const items = [
+    { tool: "claude", id: "a", key: "claude:a", title: "A", cwd: null, mtime: 9000 }, // 에이전트가 방금 기록을 썼지만 오래전에 봄
+    { tool: "codex", id: "b", key: "codex:b", title: "B", cwd: null, mtime: 1000 }, // 기록은 오래됐지만 방금 봄
+    { tool: "agy", id: "c", key: "agy:c", title: "C", cwd: null, mtime: 5000 }, // 사용 기록 없음
+  ];
+  const rows = buildRows(items, new Map(), [], 10000, new Map([["claude:a", 2000], ["codex:b", 8000], ["claude:zz", 1]]));
+  assert.deepEqual(rows.map((r) => [r.key, r.usedAt, r.at]), [["codex:b", 8000, 8000], ["agy:c", null, 5000], ["claude:a", 2000, 2000]]);
+  // 최소 행에도 적용
+  const min = buildRows([], new Map([["claude:z", "t2"]]), [{ ...term("t2", 2, null), status_ms: 100 }], 9000, new Map([["claude:z", 700]]));
+  assert.deepEqual([min[0].mtime, min[0].at], [100, 700]);
+});
+
+test("normalizeLastUsed: 객체만, 숫자·키 형식·30일 컷", () => {
+  const now = 100 * 86400000;
+  const got = normalizeLastUsed({ "claude:a": now - 1, "codex:b": now - LAST_USED_MAX_AGE_MS, "agy:old": now - LAST_USED_MAX_AGE_MS - 1, "claude:s": "1", nokey: now, "claude:z": 0 }, now);
+  assert.deepEqual([...got], [["claude:a", now - 1], ["codex:b", now - LAST_USED_MAX_AGE_MS]]);
+  for (const v of [null, undefined, [], "x", 3]) assert.equal(normalizeLastUsed(v, now).size, 0);
+});
+
+test("mergeLastUsed: 키마다 늦은 쪽, 다른 copy의 기록 유지, 오래된 것 버림", () => {
+  const now = 100 * 86400000;
+  const stored = { "claude:a": now - 10, "codex:b": now - 50, "agy:old": now - LAST_USED_MAX_AGE_MS - 1 };
+  const mine = new Map([["claude:a", now - 20], ["codex:b", now - 5], ["claude:new", now], ["claude:stale", 1]]);
+  assert.deepEqual(mergeLastUsed(stored, mine, now), { "claude:a": now - 10, "codex:b": now - 5, "claude:new": now });
+  assert.deepEqual(mergeLastUsed(undefined, new Map(), now), {});
+});
+
+test("attributeUse: 포커스 시각을 세션에 옮김(프로세스 시작 이후만, 늦을 때만)", () => {
+  const lastUsed = new Map([["claude:kept", 500], ["codex:b", 900]]);
+  const running = new Map([["claude:a", "t1"], ["claude:kept", "t2"], ["codex:b", "t3"], ["agy:new", "t4"], ["claude:nostart", "t5"], ["claude:nofocus", "t6"]]);
+  const procs = [
+    { tool: "claude", pid: 1, id: "a", started: 100 },
+    { tool: "claude", pid: 2, id: "kept", started: 100 },
+    { tool: "codex", pid: 3, id: "b", started: 100 },
+    { tool: "agy", pid: 4, id: "new", started: 1000 }, // 터미널을 본 뒤에 시작한 세션
+    { tool: "claude", pid: 5, id: "nostart", started: null },
+  ];
+  const focusAt = new Map([["t1", 300], ["t2", 400], ["t3", 950], ["t4", 999], ["t5", 50]]);
+  const changed = attributeUse(lastUsed, running, procs, focusAt);
+  assert.deepEqual(changed, ["claude:a", "codex:b", "claude:nostart"]);
+  assert.deepEqual(Object.fromEntries(lastUsed), { "claude:kept": 500, "codex:b": 950, "claude:a": 300, "claude:nostart": 50 });
+  // 경계: 시작 시각과 같으면 옮김. 같은 값이면 바뀌지 않음
+  const lu = new Map();
+  assert.deepEqual(attributeUse(lu, new Map([["agy:x", "t"]]), [{ tool: "agy", pid: 9, id: "x", started: 10 }], new Map([["t", 10]])), ["agy:x"]);
+  assert.deepEqual(attributeUse(lu, new Map([["agy:x", "t"]]), [{ tool: "agy", pid: 9, id: "x", started: 10 }], new Map([["t", 10]])), []);
+});
+
+test("fmtWhen: 오늘은 시각만, 다른 날은 날짜와 시각", () => {
+  const now = new Date(2026, 11, 20, 15, 0).getTime();
+  assert.equal(fmtWhen(new Date(2026, 11, 20, 9, 5).getTime(), now), "09:05");
+  assert.equal(fmtWhen(new Date(2026, 11, 19, 23, 59).getTime(), now), "12월 19일 23:59");
+  assert.equal(fmtWhen(new Date(2025, 11, 20, 9, 5).getTime(), now), "12월 20일 09:05");
 });
 
 test("resumeArgv", () => {
@@ -637,6 +711,9 @@ test("applyFilters: 서비스 OR, 상태, 기간(경계 포함), 현재 space, �
   assert.deepEqual(keys(F({ tools: ["claude", "agy"], status: "running", period: "72h", currentSpace: true })), ["a", "d"]);
   assert.deepEqual(keys(F({ tools: ["codex"], status: "ended", period: "24h", currentSpace: true })), []);
   assert.deepEqual(keys(F({ tools: ["claude"], status: "ended", period: "72h" })), ["c"]);
+  // 기간은 at(Herdr에서 마지막으로 쓴 시각)이 있으면 그것으로 판단
+  const used = [{ key: "u", tool: "claude", address: null, mtime: now, at: now - 25 * H }, { key: "v", tool: "claude", address: null, mtime: now - 30 * H, at: now - 1 }];
+  assert.deepEqual(applyFilters(used, F({ period: "24h" }), ctx).map((r) => r.key), ["v"]);
   // 예전 배열 형식과 잘못된 값도 안전
   assert.deepEqual(keys(["running", "today"]), ["a", "d"]);
   assert.deepEqual(keys("bogus"), ["a", "b", "c", "d", "e"]);

@@ -1,10 +1,11 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, exec, home, layout, notify, openOverlay, panes, props, shared, run, spaces, terminals, theme, window } from "herdr";
+import { agents, checking, exec, focused, home, layout, notify, openOverlay, panes, props, shared, setShared, run, spaces, terminals, theme, window } from "herdr";
 import {
-  LIMITS, FILTERS_KEY, MENU, ROW_MENU, rowMenuHeight, normalizeFilters, applyFilters, activeFilterCount, fmtClock, menuHeight, CLAUDE_LIST_SCRIPT, CLAUDE_PARSE_SCRIPT, CODEX_SCRIPT, AGY_SCRIPT, AGY_QUERY, RUNNING_SCRIPT,
+  LIMITS, FILTERS_KEY, MENU, ROW_MENU, rowMenuHeight, normalizeFilters, applyFilters, activeFilterCount, fmtClock, fmtWhen, menuHeight, CLAUDE_LIST_SCRIPT, CLAUDE_PARSE_SCRIPT, CODEX_SCRIPT, AGY_SCRIPT, AGY_QUERY, RUNNING_SCRIPT,
   isModShown, parseClaudeList, selectClaudeFiles, isCachedSdk, claudeFilesToParse, parseClaudeRecords, claudeItem, parseCodex, parseAgy, parseRunning,
   mapRunning, freshProcs, buildRows, resumeArgv, pickSpace, fmtAge, placeLabel, clickHint,
+  LAST_USED_KEY, normalizeLastUsed, mergeLastUsed, attributeUse,
 } from "./logic.js";
 import { renderMenu, renderRowMenu } from "./menu.js";
 import { toolIcon } from "./tool-icon.js";
@@ -16,7 +17,13 @@ const STORED_EVERY_MS = 60000;
 const NARROW = 120;
 // 같은 세션을 연달아 눌러 탭이 두 개 생기지 않도록, 연 직후 이 시간 동안은 "여는 중"으로 두고 클릭을 무시한다.
 const OPENING_MS = 4000;
-// 사이드바 블록 하나로 Claude Code·Codex·Antigravity CLI 세션을 최근순으로 보여 주고, 눌러서 연다(실행 중이면 그 터미널로 이동).
+// 포커스된 터미널을 기록하는 주기. 패널이 숨겨져도 돈다(exec 없이 focused()만 읽는다).
+const FOCUS_EVERY_MS = 2000;
+// Herdr 사용 기록(lastUsed)을 shared에 쓰는 최소 간격. 메모리의 값은 바로 바뀌고 정렬에도 바로 쓴다.
+const SAVE_USED_EVERY_MS = 30000;
+// 사이드바 블록 하나로 Claude Code·Codex·Antigravity CLI 세션을 Herdr에서 마지막으로 쓴 순서로 보여 주고, 눌러서 연다(실행 중이면 그 터미널로 이동).
+// 행 툴팁: 시간이 무엇의 시각인지. Herdr 사용 기록이 없는 세션은 세션 기록이 바뀐 시각으로 정렬된다.
+const usedHint = (row, now) => row.usedAt != null ? `Herdr에서 마지막 사용: ${fmtWhen(row.usedAt, now)}` : "Herdr 사용 기록 없음: 세션 기록이 바뀐 시각 기준";
 export default class AiSessions extends View {
   // props { menu: true }로 열린 인스턴스는 필터 팝업 메뉴, props { rowMenu }는 세션 행 우클릭 메뉴이고(menu.js), 그 외는 세션 목록이다.
   init(_props, cx) {
@@ -36,6 +43,10 @@ export default class AiSessions extends View {
     this.scanningStored = false;
     this.scanningRunning = false;
     this.updatedAt = null; // 저장 세션 스캔이 마지막으로 끝난 시각(ms)
+    this.lastUsed = normalizeLastUsed(shared(LAST_USED_KEY), Date.now()); // 세션 키 -> Herdr에서 마지막으로 쓴 시각(ms)
+    this.focusAt = new Map(); // 터미널 address -> 마지막으로 포커스된 시각(ms). 이번 실행 동안만 둔다.
+    this.usedDirty = false;
+    this.usedSavedAt = 0;
     // herdr-app check는 init을 실제로 실행하므로 외부 프로세스·타이머를 시작하지 않는다.
     if (checking()) return;
     this.pendingStored = false;
@@ -46,6 +57,46 @@ export default class AiSessions extends View {
     // 처음 보이게 될 때(render의 전환 감지)부터 스캔한다. 실행 중 5초, 저장 세션 60초.
     cx.timer.every(5000, (cx) => { if (this.visibleNow()) this.scanRunning(cx); });
     cx.timer.every(STORED_EVERY_MS, (cx) => { if (this.visibleNow()) this.scanStored(cx); });
+    // 포커스 기록은 패널이 숨겨져도 계속한다. 숨겨진 동안 쌓인 기록은 다시 보이게 될 때 실행 중 스캔이 세션에 옮긴다.
+    cx.timer.every(FOCUS_EVERY_MS, (cx) => this.trackFocus(cx));
+  }
+
+  async close(_cx) {
+    if (this.lastUsed && this.usedDirty) this.saveUsed(Date.now());
+  }
+
+  // 창이 앞에 있고 보일 때 포커스된 터미널을 지금 쓰고 있는 것으로 기록한다. 실행 중 정보가 신선하면 바로 세션에 옮긴다.
+  trackFocus(cx) {
+    const w = window();
+    if (!w?.visible || !w?.active) return;
+    const address = focused()?.terminal;
+    if (!address) return;
+    const now = Date.now();
+    this.focusAt.set(address, now);
+    if (freshProcs(this.procs, this.runningAt, now).length) this.attribute(cx, now);
+  }
+
+  // 포커스 기록을 실행 중 세션에 옮기고, 순위가 바뀌었을 수 있으면 다시 그린다. shared에는 SAVE_USED_EVERY_MS마다 쓴다.
+  attribute(cx, now) {
+    const terms = terminals();
+    const live = new Set(terms.map((t) => t.address));
+    for (const address of [...this.focusAt.keys()]) if (!live.has(address)) this.focusAt.delete(address);
+    const top = Math.max(0, ...this.lastUsed.values());
+    const before = new Map();
+    const running = mapRunning(terms, freshProcs(this.procs, this.runningAt, now), this.ppid);
+    for (const key of running.keys()) before.set(key, this.lastUsed.get(key));
+    const changed = attributeUse(this.lastUsed, running, this.procs, this.focusAt);
+    if (!changed.length) return;
+    this.usedDirty = true;
+    if (now - this.usedSavedAt >= SAVE_USED_EVERY_MS) this.saveUsed(now);
+    // 이미 가장 최근에 쓴 세션의 시각만 늘었으면 순서가 그대로다(실행 중인 행은 시간 대신 "실행 중"을 보여 준다).
+    if (changed.some((key) => before.get(key) !== top)) cx.notify();
+  }
+
+  saveUsed(now) {
+    this.usedDirty = false;
+    this.usedSavedAt = now;
+    setShared(LAST_USED_KEY, mergeLastUsed(shared(LAST_USED_KEY), this.lastUsed, now));
   }
 
   // 창이 보이고, 레이아웃에서 이 mod의 블록이 보이는 상태인가(숨겨진 패널, stack의 비활성 탭이면 false).
@@ -77,6 +128,7 @@ export default class AiSessions extends View {
       this.procs = parsed.procs;
       this.ppid = parsed.ppid;
       this.runningAt = Date.now(); // 성공한 스캔 시각. render는 오래된 결과를 쓰지 않는다.
+      this.attribute(cx, this.runningAt);
     } catch (_e) { /* 이전 결과는 두되 runningAt이 갱신되지 않아 오래되면 render가 무시한다 */ }
     this.scanningRunning = false;
     if (requestStored) this.requestStoredForMissing(cx);
@@ -242,7 +294,7 @@ export default class AiSessions extends View {
     const termByAddress = new Map(terms.map((x) => [x.address, x]));
     const now = Date.now();
     const running = mapRunning(terms, freshProcs(this.procs, this.runningAt, now), this.ppid);
-    const all = buildRows([...this.byTool.claude, ...this.byTool.codex, ...this.byTool.agy], running, terms, now);
+    const all = buildRows([...this.byTool.claude, ...this.byTool.codex, ...this.byTool.agy], running, terms, now, this.lastUsed);
     const filters = normalizeFilters(shared(FILTERS_KEY));
     const filterCount = activeFilterCount(filters);
     const activeSpaceId = spaceList.find((s) => s.active)?.id ?? null;
@@ -284,7 +336,7 @@ export default class AiSessions extends View {
     return list.children(rows.map((row) => {
       const { status, color, spaceName } = info(row);
       const isOpening = !row.address && (this.opening.get(row.key) ?? 0) > now;
-      const tip = [row.title, row.cwd, clickHint(Boolean(row.address), spaceName)].filter(Boolean).join("\n");
+      const tip = [row.title, row.cwd, usedHint(row, now), clickHint(Boolean(row.address), spaceName)].filter(Boolean).join("\n");
       let right;
       if (row.address) {
         right = h_flex().id(`ai-pill-${row.key}`).h(18).px(6).gap(4).flex_none().items_center().justify_center().rounded(5)
@@ -295,7 +347,7 @@ export default class AiSessions extends View {
       } else if (isOpening) {
         right = div().flex_none().text_size(11.5).text_color(t.dim).child("여는 중…");
       } else {
-        right = div().flex_none().text_size(11.5).text_color(t.dim).child(fmtAge(now - row.mtime));
+        right = div().flex_none().text_size(11.5).text_color(t.dim).child(fmtAge(now - row.at));
       }
       return v_flex().id(`ai-row-${row.key}`).h(48).px(8).gap(1).flex_none().justify_center().rounded(7)
         .hover((s) => s.bg(t.hover)).cursor_pointer().tooltip(tip)
