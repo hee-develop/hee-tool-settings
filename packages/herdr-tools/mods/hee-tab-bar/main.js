@@ -126,7 +126,7 @@ export default class Tabs extends View {
     this.x = clampScroll(this.x, content, this.viewport);
 
     const panel = findNode(root, "panel"), body = findNode(root, "panel-body");
-    const enabled = panelsIn(body, [...(shared("workspace.panels") ?? ["files", "changes"]), "graph", "sessions", "context"]);
+    const enabled = panelsIn(body, [...(shared("workspace.panels") ?? ["files", "changes"]), "graph", "sessions", "context", "pr"]);
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / zoomValue;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
@@ -137,9 +137,9 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // 패널에 자리를 내주기 전에 활성 탭 자리를 먼저 남긴다.
-    // 라벨 버튼 폭 = 좌우 패딩 9px씩 + 아이콘 14 + 간격 6 + 글자 폭. Sessions는 97, "Context"는 글자 폭이 조금 좁아 92로 둔다(화면에서 재지 않은 추정값).
-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0) + (enabled.includes("graph") ? 58 : 0) + (enabled.includes("sessions") ? 97 : 0) + (enabled.includes("context") ? 92 : 0);
-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes" || panel === "graph" || panel === "sessions" || panel === "context").length * 32;
+    // 라벨 버튼 폭 = 좌우 패딩 9px씩 + 아이콘 14 + 간격 6 + 글자 폭. Sessions는 97, "Context"는 글자 폭이 조금 좁아 92, "PR"은 글자가 짧아 56으로 둔다(화면에서 재지 않은 추정값).
+    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0) + (enabled.includes("graph") ? 58 : 0) + (enabled.includes("sessions") ? 97 : 0) + (enabled.includes("context") ? 92 : 0) + (enabled.includes("pr") ? 56 : 0);
+    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes" || panel === "graph" || panel === "sessions" || panel === "context" || panel === "pr").length * 32;
     const panelLabels = tabRoom >= 110 + panelWidths;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
@@ -248,6 +248,7 @@ export default class Tabs extends View {
         .when(panelIcons && enabled.includes("graph"), el => el.child(panelButton("graph", "Git", "mods/git-graph/icons/graph.svg")))
         .when(panelIcons && enabled.includes("sessions"), el => el.child(panelButton("sessions", "Sessions", "mods/ai-sessions/sessions.svg")))
         .when(panelIcons && enabled.includes("context"), el => el.child(panelButton("context", "Context", "mods/context-board/context.svg")))
+        .when(panelIcons && enabled.includes("pr"), el => el.child(panelButton("pr", "PR", "mods/pr-preview/pr.svg")))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))
