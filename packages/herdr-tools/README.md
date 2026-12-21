@@ -31,6 +31,10 @@
 <td>에이전트 턴이 끝날 때 세션을 요약해 두고, 기다리는 세션과 열려 있는 세션을 한 화면에 보여 주는 맥락 보드(우측 패널의 Context 탭과 팝업 둘 다)</td>
 </tr>
 <tr>
+<td nowrap><img src="docs/icons/pr-preview.svg" width="16" height="16" alt=""> <a href="mods/pr-preview/README.md">pr-preview</a></td>
+<td>오른쪽 패널의 PR 탭: 브랜치의 PR 본문 초안(AI)과 변경 파일 목록을 보여 주고, 파일을 누르면 왼쪽 탭에 diff를 엽니다(커밋하지 않은 변경 포함)</td>
+</tr>
+<tr>
 <td nowrap><img src="docs/icons/system-notify.svg" width="16" height="16" alt=""> <a href="mods/system-notify/README.md">system-notify</a></td>
 <td>Herdr의 macOS 알림 확장</td>
 </tr>
