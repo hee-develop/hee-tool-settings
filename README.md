@@ -7,6 +7,10 @@
 <table>
 <tr><th>패키지</th><th>설명</th></tr>
 <tr>
+<td><a href="packages/claude-tools/README.md"><code>packages/claude-tools</code></a></td>
+<td>Claude Code 커스텀 상태줄(<code>statusline-command.sh</code>) 스크립트 및 설정 관리</td>
+</tr>
+<tr>
 <td><a href="packages/herdr-tools/README.md"><code>packages/herdr-tools</code></a></td>
 <td>macOS용 Herdr 개인 mod·확장·레이아웃 모음</td>
 </tr>
@@ -28,10 +32,10 @@ sh scripts/hee-tool-settings.sh install
 
 - 상태 확인: `sh scripts/hee-tool-settings.sh status`
 - 전체 설치: `sh scripts/hee-tool-settings.sh install`
-- 특정 패키지만 선택: `sh scripts/hee-tool-settings.sh status --package herdr-tools` 또는 `--package agy-tools`
+- 특정 패키지만 선택: `sh scripts/hee-tool-settings.sh status --package claude-tools`, `--package herdr-tools`, `--package agy-tools`
 - 변경 미리 보기: `sh scripts/hee-tool-settings.sh install --dry-run`
 - 패키지 전용 옵션(`--only` 등)은 `--package`로 단일 패키지를 지정해 함께 넘깁니다.
-- 대상 홈 루트는 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)으로 바꿀 수 있으며, 각 패키지의 `HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`이 우선합니다.
+- 대상 홈 루트는 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)으로 바꿀 수 있으며, 각 패키지의 `HEE_CLAUDE_TOOLS_HOME`·`HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`이 우선합니다.
 
 ## 테스트 및 점검
 
@@ -39,6 +43,7 @@ sh scripts/hee-tool-settings.sh install
 npm test            # 루트 및 모든 패키지 테스트 실행
 npm run test:herdr  # packages/herdr-tools 테스트
 npm run test:agy    # packages/agy-tools 테스트
+npm run test:claude # packages/claude-tools 테스트
 npm run check       # herdr-tools 전체 검증
 npm run scan        # 공개 전 개인정보 패턴 점검
 ```

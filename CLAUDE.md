@@ -1,6 +1,6 @@
 # hee-tool-settings
 
-개인 개발 도구 설정·확장을 모아 관리하는 모노레포(`packages/herdr-tools/`, `packages/agy-tools/`)입니다. 구조와 설치 방법은 [README](README.md)와 각 패키지의 README를 봅니다.
+개인 개발 도구 설정·확장을 모아 관리하는 모노레포(`packages/claude-tools/`, `packages/herdr-tools/`, `packages/agy-tools/`)입니다. 구조와 설치 방법은 [README](README.md)와 각 패키지의 README를 봅니다.
 
 ## Herdr 작업 전
 
@@ -12,7 +12,10 @@
 
 ## 저장소와 설치본 동기화
 
-- 이 저장소는 설치본과 자동으로 동기화되지 않습니다. 루트 통합 스크립트 `sh scripts/hee-tool-settings.sh <status|install|capture>`(또는 `--package herdr-tools`·`--package agy-tools`)로 동기화하며, 대상 홈 루트는 각 패키지 변수(`HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`)가 없을 때 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)을 씁니다.
+- 이 저장소는 설치본과 자동으로 동기화되지 않습니다. 루트 통합 스크립트 `sh scripts/hee-tool-settings.sh <status|install|capture>`(또는 `--package claude-tools`·`--package herdr-tools`·`--package agy-tools`)로 동기화하며, 대상 홈 루트는 각 패키지 변수(`HEE_CLAUDE_TOOLS_HOME`·`HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`)가 없을 때 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)을 씁니다.
+- `claude-tools`(`packages/claude-tools/`): Claude Code는 `~/.claude/{statusline-command.sh,settings.json}`의 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
+  - 저장소를 고친 뒤 반영하려면 `sh packages/claude-tools/scripts/claude-tools.sh install`(또는 `sh scripts/hee-tool-settings.sh install --package claude-tools`)을 실행합니다.
+  - `herdr-tools`의 상태줄 패치도 같은 파일을 고칩니다. 캐시 기록 블록을 바꿀 때는 `patch-statusline.sh --check`가 저장소 사본에서 통과하는지 테스트로 확인합니다.
 - `herdr-tools`(`packages/herdr-tools/`): Herdr는 `~/.config/herdr-app` 아래의 설치본을 읽고, 이 저장소를 직접 읽지 않습니다.
   - 저장소를 고쳐도 Herdr에는 반영되지 않습니다. 반영하려면 `sh packages/herdr-tools/scripts/hee-herdr-tools.sh install`(일부만이면 `--only 이름`, 또는 `sh scripts/hee-tool-settings.sh install --package herdr-tools`)로 설치한 뒤 Herdr를 재시작합니다.
   - `install`은 mod를 `~/.config/herdr-app/mods`로 rsync 복사하고, 레이아웃·`herdr-window`·알림 헬퍼도 복사합니다. 두 번째 창(`~/.config/herdr-app-2/mods`)의 mod는 저장소가 아니라 메인 설치본을 가리키는 링크입니다.
@@ -54,7 +57,7 @@
 - `--body ""`로 본문을 비우지 않습니다. 브랜치 커밋 본문과 `Co-Authored-By` 트레일러가 main에서 사라집니다.
 - main에 남는 제목은 PR 제목 하나뿐이고 병합 뒤에는 고칠 수 없으므로, 병합 전에 PR 제목에 접두어가 없는지 확인합니다.
 - 버그 수정 PR 본문은 `문제`, `기대결과`, `확인` 순서로 쓰고, 확인하지 못한 것은 `확인`에 적습니다.
-- `packages/herdr-tools/{mods,extensions,layouts}/`, `packages/agy-tools/{statusline,title}/` 아래 파일을 바꾼 PR에는 본문에 스크린샷을 넣습니다. 형식은 `.github/pull_request_template.md`를 따릅니다.
+- `packages/herdr-tools/{mods,extensions,layouts}/`, `packages/agy-tools/{statusline,title}/`, `packages/claude-tools/statusline/` 아래 파일을 바꾼 PR에는 본문에 스크린샷을 넣습니다. 형식은 `.github/pull_request_template.md`를 따릅니다.
   - PR을 만든 뒤 `gh pr edit <번호> --body-file <본문> --attach './파일.png#설명'`으로 올립니다. 이미지를 브랜치에 커밋하지 않습니다.
   - 올린 이미지는 표 안의 `<img src="..." width=300 />`로 넣습니다.
   - 찍기 전에 홈 경로, 사용자 이름, 이메일, 토큰, 사내 정보가 화면에 보이지 않는지 확인합니다.

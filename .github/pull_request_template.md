@@ -5,7 +5,7 @@
 ## 스크린샷
 
 <!--
-packages/herdr-tools/mods/, packages/herdr-tools/extensions/, packages/herdr-tools/layouts/, packages/agy-tools/ 아래 파일을 바꾼 PR은 스크린샷이 필요합니다.
+packages/herdr-tools/mods/, packages/herdr-tools/extensions/, packages/herdr-tools/layouts/, packages/agy-tools/, packages/claude-tools/ 아래 파일을 바꾼 PR은 스크린샷이 필요합니다.
 - 올리는 법: 본문에 ![설명](./파일.png)을 적고 `gh pr edit <번호> --body-file <본문> --attach './파일.png#설명'`을 실행합니다.
 - 올린 뒤에는 아래처럼 표 안의 <img width=300>으로 바꿉니다.
 - 홈 경로, 사용자 이름, 이메일, 토큰, 사내 정보가 화면에 보이지 않는지 확인합니다.
