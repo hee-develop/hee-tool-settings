@@ -1,0 +1,9 @@
+{
+  "name": "claude-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/**/*.test.js\"",
+    "status": "sh scripts/claude-tools.sh status"
+  }
+}

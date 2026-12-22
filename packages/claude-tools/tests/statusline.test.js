@@ -1,0 +1,147 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SCRIPT = join(PKG, "statusline", "statusline-command.sh");
+const PATCH = join(PKG, "..", "herdr-tools", "extensions", "statusline-patch", "patch-statusline.sh");
+const hasJq = spawnSync("jq", ["--version"]).status === 0;
+const hasBc = spawnSync("bc", ["--version"]).status === 0;
+const hasGit = spawnSync("git", ["--version"]).status === 0;
+const skip = !hasJq || !hasBc;
+const EMAIL = ["test", "example.invalid"].join("@");
+
+function stripAnsi(s) {
+  return s
+    .replace(/\x1b\]8;;[^\x07]*\x07/g, "")
+    .replace(/\x1b\[[0-9;]*m/g, "");
+}
+
+// 임시 HOME에서 상태줄을 실행한다. setup은 실행 전, inspect는 HOME을 지우기 전에 부른다.
+function runStatusline(payload, { env = {}, setup, inspect } = {}) {
+  const home = mkdtempSync(join(tmpdir(), "claude-sl-"));
+  try {
+    setup?.(home);
+    const base = { ...process.env };
+    delete base.CLAUDE_CONFIG_DIR;
+    const res = spawnSync("bash", [SCRIPT], {
+      input: JSON.stringify(payload),
+      cwd: home,
+      env: { ...base, HOME: home, HEKA_VAULT: join(home, "heka-vault"), COLUMNS: "200", ...env },
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 0, res.stderr);
+    inspect?.(home);
+    return res.stdout;
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+const dir = (name) => ({ workspace: { current_dir: `/workspace/${name}` } });
+
+test("프로젝트명, 모델(괄호 제거), effort, 컨텍스트, 5시간 한도 배지를 순서대로 표시한다", { skip }, () => {
+  const resets = Math.floor(Date.now() / 1000) + 90 * 60 + 30;
+  const out = stripAnsi(runStatusline({
+    ...dir("my-app"),
+    model: { display_name: "Opus 5.6 (1M context)" },
+    effort: { level: "high" },
+    context_window: { used_percentage: 42.6, context_window_size: 200000 },
+    rate_limits: { five_hour: { used_percentage: 12.4, resets_at: resets } },
+  }));
+  assert.match(out, /^ my-app  Opus 5\.6  high  43%\(200K\)  12%\((89|90)m\) \n$/);
+
+  const big = stripAnsi(runStatusline({
+    ...dir("big"),
+    context_window: { used_percentage: 12.1, context_window_size: 1000000 },
+  }));
+  assert.match(big, /12%\(1M\)/);
+});
+
+test("CUSTOMED 배지는 CLAUDE_CONFIG_DIR이 기본값과 다를 때만 표시한다", { skip }, () => {
+  assert.match(stripAnsi(runStatusline(dir("a"), { env: { CLAUDE_CONFIG_DIR: "/workspace/other" } })), /^ CUSTOMED /);
+  assert.ok(!runStatusline(dir("a")).includes("CUSTOMED"));
+});
+
+test("heka health.line이 있으면 접두어·쉼표 뒤를 뺀 경보를 표시한다", { skip }, () => {
+  const setup = (home) => {
+    mkdirSync(join(home, "heka-vault", "store"), { recursive: true });
+    writeFileSync(join(home, "heka-vault", "store", "health.line"), "heka 점검 필요: 인덱스 오래됨, 상세 내역 무시\n");
+  };
+  const out = stripAnsi(runStatusline(dir("a"), { setup }));
+  assert.ok(out.includes("heka ✗ 인덱스 오래됨"));
+  assert.ok(!out.includes("상세 내역 무시"));
+  assert.ok(!runStatusline(dir("a")).includes("heka ✗"));
+});
+
+test("Git 브랜치 배지를 표시한다", { skip: skip || !hasGit }, () => {
+  const repo = mkdtempSync(join(tmpdir(), "claude-sl-git-"));
+  try {
+    spawnSync("git", ["init", "-b", "topic/demo", repo]);
+    spawnSync("git", ["-C", repo, "-c", "user.name=tester", "-c", `user.email=${EMAIL}`, "commit", "--allow-empty", "-m", "init"]);
+    assert.match(stripAnsi(runStatusline({ workspace: { current_dir: repo } })), /topic\/demo/);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("세션 ID 배지는 앞 8자리와 URI 인코딩된 OSC 8 링크이고, session_id가 없으면 생략한다", { skip }, () => {
+  const out = runStatusline({ ...dir("a"), session_id: "12345678-90ab-cdef-1111-222233334444" });
+  assert.ok(out.includes("\x1b]8;;https://copy.invalid/session/12345678-90ab-cdef-1111-222233334444\x07"));
+  assert.ok(out.includes("\x1b]8;;\x07"));
+  assert.match(stripAnsi(out), / 12345678 \n$/);
+  assert.ok(!stripAnsi(out).includes("12345678-90ab"));
+
+  const encoded = runStatusline({ ...dir("a"), session_id: "sess id/1+2" });
+  assert.ok(encoded.includes("https://copy.invalid/session/sess%20id%2F1%2B2"));
+
+  const without = runStatusline(dir("a"));
+  assert.ok(!without.includes("copy.invalid"));
+  assert.ok(!without.includes("\x1b]8;;"));
+});
+
+test("COLUMNS를 넘으면 배지를 줄바꿈한다", { skip }, () => {
+  const payload = {
+    ...dir("long-project-name"),
+    context_window: { used_percentage: 55, context_window_size: 200000 },
+    session_id: "abcdef12-0000-0000-0000-000000000000",
+  };
+  assert.equal(runStatusline(payload).trimEnd().split("\n").length, 1);
+  const lines = stripAnsi(runStatusline(payload, { env: { COLUMNS: "25" } })).trimEnd().split("\n");
+  assert.deepEqual(lines.map((l) => l.trim()), ["long-project-name", "55%(200K)  abcdef12"]);
+});
+
+test("rate_limits가 있을 때만 account를 포함한 rate-limits.json 캐시를 쓴다", { skip }, () => {
+  const cacheOf = (home) => join(home, ".claude", "state", "rate-limits.json");
+  runStatusline(
+    { ...dir("a"), rate_limits: { five_hour: { used_percentage: 1 } } },
+    {
+      setup: (home) => writeFileSync(join(home, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: EMAIL } })),
+      inspect: (home) => {
+        const cache = JSON.parse(readFileSync(cacheOf(home), "utf8"));
+        assert.equal(cache.account, EMAIL);
+        assert.equal(cache.five_hour.used_percentage, 1);
+        assert.equal(typeof cache.updated_at, "number");
+      },
+    },
+  );
+  runStatusline(dir("a"), { inspect: (home) => assert.ok(!existsSync(cacheOf(home))) });
+});
+
+test("herdr-tools 상태줄 패치가 저장소 사본을 이미 적용된 것으로 본다", () => {
+  const home = mkdtempSync(join(tmpdir(), "claude-sl-patch-"));
+  try {
+    const r = spawnSync("sh", [PATCH, "--check"], {
+      env: { ...process.env, HOME: home, HEE_HERDR_TOOLS_HOME: home, HEE_STATUSLINE_TARGET: SCRIPT },
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /이미 적용됨/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
