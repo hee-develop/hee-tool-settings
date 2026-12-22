@@ -488,6 +488,17 @@
                                   "panel": true
                                 }
                               }
+                            },
+                            {
+                              "id": "pr",
+                              "type": "block",
+                              "content": {
+                                "mod": "pr-preview",
+                                "props": {
+                                  "bare": true,
+                                  "panel": true
+                                }
+                              }
                             }
                           ]
                         }
