@@ -62,7 +62,7 @@
 </tr>
 <tr>
 <td nowrap><img src="docs/icons/keep-awake.svg" width="16" height="16" alt=""> <a href="mods/keep-awake/README.md">keep-awake</a></td>
-<td>메모리 사용량 오른쪽의 잠자기 방지 버튼(caffeinate)</td>
+<td>메모리 사용량 오른쪽의 잠자기 방지 버튼(caffeinate·화면 닫힘 유지)</td>
 </tr>
 <tr>
 <td nowrap><img src="docs/icons/herdr-window.svg" width="16" height="16" alt=""> <a href="extensions/herdr-window/README.md">herdr-window</a></td>
