@@ -20,6 +20,7 @@ import {
   caffeinateArgs,
   parseStatus,
   statusLabel,
+  menuStatus,
   restartSeconds,
   menuHeight,
   MENU,
@@ -68,14 +69,16 @@ export default class KeepAwake extends View {
     return (await this.runScript(script, extra, timeout)).code === 0;
   }
 
-  // 화면 닫힘 방지를 켠다. 실패하면 상태 파일의 플래그를 되돌리고 사유를 알린다.
+  // 화면 닫힘 방지를 켠다. 배터리 부족이면 감시 프로세스가 충전을 기다리므로 플래그를 두고, 실패하면 플래그를 되돌린다. 둘 다 사유를 알린다.
   async enableLid() {
     const { code } = await this.runScript(ENABLE_LID_SCRIPT, [buildRootEnableCommand(this.stateFile)], AUTH_TIMEOUT);
     if (code === 0) return;
+    if (code === EXIT_LOW_BATTERY) {
+      this.warn(`배터리가 ${LID_BATTERY_MIN}% 이하라 지금은 화면을 닫으면 잠듭니다. 충전하면 화면 닫힘 방지가 자동으로 켜집니다`);
+      return;
+    }
     await this.execScript(SET_LID_FLAG_SCRIPT, ["0"]);
-    this.warn(code === EXIT_LOW_BATTERY
-      ? `배터리가 ${LID_BATTERY_MIN}% 이하라 화면 닫힘 방지를 켜지 않았습니다 (일반 잠자기 방지만 유지)`
-      : "화면 닫힘 방지를 켜지 못했습니다 (일반 잠자기 방지만 유지)");
+    this.warn("화면 닫힘 방지를 켜지 못했습니다 (일반 잠자기 방지만 유지)");
   }
 
   // "암호 없이 쓰기" 등록·해제 결과 알림. 인증 창을 취소하면(-128) 아무것도 바뀌지 않으므로 조용히 끝낸다.
@@ -159,7 +162,7 @@ export default class KeepAwake extends View {
       at: "pointer",
       width: MENU.width,
       height: menuHeight(active),
-      props: { menu: true, active, allowDisplaySleep: prefDisplay, registered: this.registered },
+      props: { menu: true, active, status: menuStatus(this.state), allowDisplaySleep: prefDisplay, registered: this.registered },
     });
   }
 
@@ -169,7 +172,7 @@ export default class KeepAwake extends View {
     else if (req.action === "stop") this.stop(cx);
     else if (req.action === "display") {
       setShared(PREF_DISPLAY, !!req.allow);
-      if (this.state?.pid != null) this.start(restartSeconds(this.state), !!req.allow, cx, !!this.state.sleepDisabled);
+      if (this.state?.pid != null) this.start(restartSeconds(this.state), !!req.allow, cx, this.state.sleepDisabled || this.state.lidPaused);
     } else if (req.action === "register") {
       this.register(cx);
     } else if (req.action === "unregister") {

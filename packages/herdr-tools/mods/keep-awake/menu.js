@@ -1,11 +1,11 @@
-// keep-awake 우클릭 팝업 화면: 머리말, 시간 선택지, "디스플레이 꺼짐 방지", 암호 등록/해제, "지금 화면 끄기", "잠자기 방지 끄기", 부가 설명.
-// props { menu: true, active, allowDisplaySleep, registered }.
+// keep-awake 우클릭 팝업 화면: 현재 상태, 머리말, 시간 선택지, "디스플레이 꺼짐 방지", 암호 등록/해제, "지금 화면 끄기", "잠자기 방지 끄기", 부가 설명.
+// props { menu: true, active, status(menuStatus 결과), allowDisplaySleep, registered }.
 // 여기서는 아무것도 실행하지 않는다: 항목을 고르면 shared("keep-awake.request", { nonce, ... })를 쓰고, 바 인스턴스가 처리한다.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, setShared, theme } from "herdr";
-import { DURATIONS, MENU, MENU_NOTES } from "./logic.js";
+import { DURATIONS, MENU, MENU_NOTES, menuStatus } from "./logic.js";
 
 export function dismissMenu() { closeOverlay(props().overlay); }
 
@@ -25,14 +25,22 @@ export function renderMenu(handle) {
     else return;
     cx.stop_propagation();
   };
+  const status = p.status ?? menuStatus(null);
+  // 점: 화면을 닫아도 잠들지 않으면 초록, 켜져 있지만 화면을 닫으면 잠들면 노랑, 꺼져 있으면 흐리게.
+  const dot = status.ok ? t.ansi2 : status.active ? t.ansi3 : t.dim;
+  const divider = () => div().h(MENU.divider).flex().items_center().child(div().w_full().h(1).bg(t.border));
   const row = (id, label, onClick) => h_flex().id(id).h(MENU.item).px(8).gap(12).items_center().rounded(6).cursor_pointer()
     .text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(() => onClick())
     .child(div().flex_1().child(label));
   return v_flex().id("keep-awake-popup").track_focus(handle).on_key_down(onKey)
     .p(MENU.pad).rounded(8).bg(t.popover).text_size(12)
-    .child(h_flex().id("status").h(MENU.header).px(8).items_center().text_size(11).text_color(t.dim).truncate().child("잠자기 방지 시간"))
+    .child(h_flex().id("status").h(MENU.status).px(8).gap(6).items_center().text_color(t.foreground)
+      .child(div().w(6).h(6).rounded(3).bg(dot)).child(div().child(status.lines[0])))
+    .child(h_flex().id("status-lid").h(MENU.status).px(8).pl(20).items_center().text_size(10.5).text_color(t.muted).child(status.lines[1]))
+    .child(divider())
+    .child(h_flex().id("header").h(MENU.header).px(8).items_center().text_size(11).text_color(t.dim).truncate().child("잠자기 방지 시간"))
     .children(DURATIONS.map((d, i) => row(`d${i}`, d.label, () => sendRequest({ action: "start", seconds: d.seconds }))))
-    .child(div().h(MENU.divider).flex().items_center().child(div().w_full().h(1).bg(t.border)))
+    .child(divider())
     // 표시는 "방지"이고 저장값은 "허용"이라 ✓는 허용이 아닐 때 붙는다.
     .child(row("display", "디스플레이 꺼짐 방지", () => sendRequest({ action: "display", allow: !p.allowDisplaySleep }))
       .when(!p.allowDisplaySleep, (e) => e.child(div().text_color(t.accent).child("✓"))))
