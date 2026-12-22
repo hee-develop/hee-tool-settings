@@ -1,11 +1,11 @@
-// keep-awake 우클릭 팝업 화면: 상태 머리말, 시간 선택지, "디스플레이 꺼짐 허용", "화면 닫아도 유지", "지금 화면 끄기", "잠자기 방지 끄기".
-// props { menu: true, active, pid, until, sleepDisabled, allowDisplaySleep, preventLidSleep }. until은 끝나는 시각(초), null이면 무기한.
+// keep-awake 우클릭 팝업 화면: 머리말, 시간 선택지, "디스플레이 꺼짐 방지", 암호 등록/해제, "지금 화면 끄기", "잠자기 방지 끄기", 부가 설명.
+// props { menu: true, active, allowDisplaySleep, registered }.
 // 여기서는 아무것도 실행하지 않는다: 항목을 고르면 shared("keep-awake.request", { nonce, ... })를 쓰고, 바 인스턴스가 처리한다.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, setShared, theme } from "herdr";
-import { DURATIONS, MENU, statusLabel } from "./logic.js";
+import { DURATIONS, MENU, MENU_NOTES } from "./logic.js";
 
 export function dismissMenu() { closeOverlay(props().overlay); }
 
@@ -25,21 +25,20 @@ export function renderMenu(handle) {
     else return;
     cx.stop_propagation();
   };
-  const state = p.active
-    ? { pid: p.pid ?? null, until: p.until ?? null, left: p.until != null ? p.until - Date.now() / 1000 : null, sleepDisabled: !!p.sleepDisabled }
-    : null;
   const row = (id, label, onClick) => h_flex().id(id).h(MENU.item).px(8).gap(12).items_center().rounded(6).cursor_pointer()
     .text_color(t.foreground).hover((s) => s.bg(t.hover)).on_click(() => onClick())
     .child(div().flex_1().child(label));
   return v_flex().id("keep-awake-popup").track_focus(handle).on_key_down(onKey)
     .p(MENU.pad).rounded(8).bg(t.popover).text_size(12)
-    .child(h_flex().id("status").h(MENU.header).px(8).items_center().text_size(11).text_color(t.dim).truncate().child(statusLabel(state)))
+    .child(h_flex().id("status").h(MENU.header).px(8).items_center().text_size(11).text_color(t.dim).truncate().child("잠자기 방지 시간"))
     .children(DURATIONS.map((d, i) => row(`d${i}`, d.label, () => sendRequest({ action: "start", seconds: d.seconds }))))
     .child(div().h(MENU.divider).flex().items_center().child(div().w_full().h(1).bg(t.border)))
-    .child(row("display", "디스플레이 꺼짐 허용", () => sendRequest({ action: "display", allow: !p.allowDisplaySleep }))
-      .when(!!p.allowDisplaySleep, (e) => e.child(div().text_color(t.accent).child("✓"))))
-    .child(row("lid", "화면 닫아도 유지", () => sendRequest({ action: "lid", prevent: !p.preventLidSleep }))
-      .when(!!p.preventLidSleep, (e) => e.child(div().text_color(t.accent).child("✓"))))
+    // 표시는 "방지"이고 저장값은 "허용"이라 ✓는 허용이 아닐 때 붙는다.
+    .child(row("display", "디스플레이 꺼짐 방지", () => sendRequest({ action: "display", allow: !p.allowDisplaySleep }))
+      .when(!p.allowDisplaySleep, (e) => e.child(div().text_color(t.accent).child("✓"))))
+    .child(row("register", p.registered ? "암호 등록 해제" : "암호 등록", () => sendRequest({ action: p.registered ? "unregister" : "register" })))
     .child(row("display-off", "지금 화면 끄기", () => sendRequest({ action: "displayOff" })))
-    .when(!!p.active, (e) => e.child(row("stop", "잠자기 방지 끄기", () => sendRequest({ action: "stop" }))));
+    .when(!!p.active, (e) => e.child(row("stop", "잠자기 방지 끄기", () => sendRequest({ action: "stop" }))))
+    .child(v_flex().id("notes").pt(MENU.notesTop).gap(MENU.notesGap)
+      .children(MENU_NOTES.map((note, i) => h_flex().id(`note${i}`).h(MENU.caption).px(8).items_center().text_size(10.5).text_color(t.dim).child(note))));
 }

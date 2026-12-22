@@ -1,14 +1,13 @@
 // keep-awake의 순수 로직: caffeinate 및 pmset disablesleep(화면 닫힘 잠자기 방지) 스크립트, 상태 파서, 포맷터. herdr·gpui 의존 없음.
 
-// 상태 파일(home() 기준). 한 줄: "<caffeinate pid> <끝나는 시각(초), 0이면 무기한> <디스플레이 꺼짐 허용 0|1> <묶인 Herdr pid, 0이면 없음> <화면 닫힘 유지 0|1>".
+// 상태 파일(home() 기준). 한 줄: "<caffeinate pid> <끝나는 시각(초), 0이면 무기한> <디스플레이 꺼짐 허용 0|1> <묶인 Herdr pid, 0이면 없음> <화면 닫힘 방지 0|1>".
 // 두 창(두 Herdr 프로세스)이 같은 파일을 읽으므로 어느 창에서 켜도 양쪽 버튼이 같은 상태를 보여 준다.
 export const STATE_REL = "/.local/state/hee-herdr-tools/keep-awake";
 
 // 우클릭 메뉴의 시간 선택지. seconds 0은 무기한.
 export const DURATIONS = [
+  { label: "30분", seconds: 1800 },
   { label: "1시간", seconds: 3600 },
-  { label: "2시간", seconds: 7200 },
-  { label: "4시간", seconds: 14400 },
   { label: "무기한", seconds: 0 },
 ];
 
@@ -25,20 +24,50 @@ export function caffeinateArgs({ seconds, allowDisplaySleep }) {
   return args;
 }
 
-const SLEEP_DISABLED_CHECK = `/usr/bin/pmset -g 2>/dev/null | grep -Eq '^[[:space:]]*SleepDisabled[[:space:]]+1([[:space:]]|$)'`;
+const PMSET = "/usr/bin/pmset";
+const SUDO = "/usr/bin/sudo";
+const OSASCRIPT = "/usr/bin/osascript";
+
+// "암호 없이 쓰기" 등록 파일. 이 파일의 존재로 등록 여부를 판단한다.
+export const SUDOERS_FILE = "/etc/sudoers.d/hee-herdr-keep-awake";
+// 배터리로 동작 중이고 잔량이 이 값(%) 이하면 화면 닫힘 잠자기 방지를 자동 해제한다.
+export const LID_BATTERY_MIN = 20;
+// ENABLE_LID가 배터리 부족으로 켜지 않았을 때의 종료 코드.
+export const EXIT_LOW_BATTERY = 3;
+
+// macOS 관리자 인증 창으로 셸 명령 하나를 실행한다: exec(ADMIN_OSASCRIPT[0], [...ADMIN_OSASCRIPT[1], 명령])
+export const ADMIN_OSASCRIPT = [OSASCRIPT, ["-e", "on run argv", "-e", "do shell script (item 1 of argv) with administrator privileges", "-e", "end run", "--"]];
+const ADMIN_SH = ADMIN_OSASCRIPT[1].map((a) => (a.startsWith("-") ? a : `'${a}'`)).join(" ");
+
+const sleepDisabledCheck = (pmsetCmd = PMSET) => `${pmsetCmd} -g 2>/dev/null | grep -Eq '^[[:space:]]*SleepDisabled[[:space:]]+1([[:space:]]|$)'`;
+const SLEEP_DISABLED_CHECK = sleepDisabledCheck();
+
+// 셸 함수 low_battery: 배터리 전원이고 내장 배터리가 임계값 이하일 때만 참. 출력을 못 읽거나 배터리가 없으면 거짓.
+const lowBatteryFunction = (pmsetCmd) => `low_battery() {
+  batt=$(${pmsetCmd} -g batt 2>/dev/null) || return 1
+  case "$batt" in *"'Battery Power'"*) ;; *) return 1 ;; esac
+  pct=$(printf '%s\\n' "$batt" | sed -n '/InternalBattery/s/.*[^0-9]\\([0-9][0-9]*\\)%.*/\\1/p' | head -n 1)
+  [ -n "$pct" ] && [ "$pct" -le ${LID_BATTERY_MIN} ]
+}`;
 
 // 화면 닫힘 잠자기 방지(pmset -a disablesleep 1)를 켜 두었을 때,
-// 중지·옵션 해제·타이머 만료·Herdr 종료·시스템 종료 시 자동으로 disablesleep 0을 복구하는 감시 스크립트.
+// 중지·타이머 만료·Herdr 종료·시스템 종료·배터리 부족 시 자동으로 disablesleep 0을 복구하는 감시 스크립트.
 // 파일 내용은 읽기만 하고 실행하지 않으며, 복구 명령은 고정 경로의 pmset만 호출한다.
-export function buildLidWatchdogScript({ pmsetCmd = "/usr/bin/pmset", useSudo = false, interval = 1 } = {}) {
-  const disableCmd = useSudo ? `/usr/bin/sudo -n ${pmsetCmd} -a disablesleep 0` : `${pmsetCmd} -a disablesleep 0`;
+// sudo의 -k(명령과 함께 사용)는 캐시된 인증을 무시한다. NOPASSWD로 허용된 경우에만 성공해야 나중의 복구도 성공한다.
+export function buildLidWatchdogScript({ pmsetCmd = PMSET, sudoCmd = SUDO, useSudo = false, interval = 1, batteryInterval = 30 } = {}) {
+  const disableCmd = useSudo ? `${sudoCmd} -k -n ${pmsetCmd} -a disablesleep 0` : `${pmsetCmd} -a disablesleep 0`;
+  const batteryTicks = Math.max(1, Math.round(batteryInterval / interval));
   return `f=$1
 lf="$f.lid"
+# 시작할 때 이미 있던 pid는 이전 감시 프로세스의 것이다. 새 pid가 늦게 기록돼도 교체로 보지 않는다.
+prev=$(cat "$lf" 2>/dev/null || true)
+replaced() {
+  [ -f "$lf" ] || return 1
+  cur=$(cat "$lf" 2>/dev/null || true)
+  [ -n "$cur" ] && [ "$cur" != "$$" ] && [ "$cur" != "$prev" ]
+}
 cleanup() {
-  if [ -f "$lf" ]; then
-    cur=$(cat "$lf" 2>/dev/null || true)
-    if [ -n "$cur" ] && [ "$cur" != "$$" ]; then exit 0; fi
-  fi
+  if replaced; then exit 0; fi
   ${disableCmd} >/dev/null 2>&1 || true
   exit 0
 }
@@ -55,18 +84,21 @@ check() {
   if [ "\${owner:-0}" -gt 1 ] 2>/dev/null && ! kill -0 "$owner" 2>/dev/null; then return 1; fi
   return 0
 }
+${lowBatteryFunction(pmsetCmd)}
+tick=0
 while :; do
   sleep ${interval}
-  if [ -f "$lf" ]; then
-    cur=$(cat "$lf" 2>/dev/null || true)
-    if [ -n "$cur" ] && [ "$cur" != "$$" ]; then exit 0; fi
-  fi
+  if replaced; then exit 0; fi
   check || { sleep 0.1; check; } || break
+  tick=$((tick + 1))
+  if [ "$tick" -ge ${batteryTicks} ]; then
+    tick=0
+    if low_battery; then break; fi
+  fi
 done
 cleanup`;
 }
 
-const USER_LID_WATCHDOG = buildLidWatchdogScript({ useSudo: true });
 const ROOT_LID_WATCHDOG = buildLidWatchdogScript({ useSudo: false });
 
 // 관리자 권한(osascript)으로 실행할 명령: disablesleep 1 적용 후 root 감시 프로세스를 분리 실행하고 pid를 출력한다.
@@ -74,7 +106,7 @@ export function buildRootEnableCommand(stateFile) {
   return `/usr/bin/pmset -a disablesleep 1 || exit 1; /bin/sh -c ${shellQuote(ROOT_LID_WATCHDOG)} keep-awake-lid ${shellQuote(stateFile)} </dev/null >/dev/null 2>&1 & echo $!`;
 }
 
-// sh -c START keep-awake <상태 파일> <초> <디스플레이 허용 0|1> <화면 닫힘 유지 0|1> <caffeinate 플래그...>
+// sh -c START keep-awake <상태 파일> <초> <디스플레이 허용 0|1> <화면 닫힘 방지 0|1> <caffeinate 플래그...>
 // 새 caffeinate를 먼저 띄우고 상태 파일을 원자적으로 교체한 뒤 이전 caffeinate를 끈다(재시작 중 감시 프로세스 오판 방지).
 // 부모 프로세스를 거슬러 올라가 Herdr 앱을 찾으면 -w로 묶어 Herdr가 끝날 때 함께 끝나게 한다(못 찾으면 -t 또는 직접 끄기까지 유지).
 export const START_SCRIPT = `f=$1; secs=$2; allow=$3; lid=$4; shift 4
@@ -98,7 +130,7 @@ if [ -n "$old" ] && [ "$old" != "$pid" ]; then
 fi
 echo "$pid"`;
 
-// sh -c SET_LID_FLAG keep-awake <상태 파일> <0|1>: caffeinate를 재시작하지 않고 상태 파일의 화면 닫힘 유지 플래그만 원자적으로 갱신.
+// sh -c SET_LID_FLAG keep-awake <상태 파일> <0|1>: caffeinate를 재시작하지 않고 상태 파일의 화면 닫힘 방지 플래그만 원자적으로 갱신.
 export const SET_LID_FLAG_SCRIPT = `f=$1; lid=$2
 [ -f "$f" ] || exit 0
 IFS=" " read -r pid until allow owner _ < "$f" || exit 0
@@ -107,27 +139,70 @@ printf '%s %s %s %s %s\\n' "$pid" "\${until:-0}" "\${allow:-0}" "\${owner:-0}" "
 
 // sh -c ENABLE_LID keep-awake <상태 파일> <root 실행 명령>
 // 1) 이미 SleepDisabled=1이고 감시 프로세스가 살아 있으면 권한 창 없이 통과
-// 2) 비밀번호 없는 sudo가 설정돼 있으면 즉시 실행 + 사용자 공간 감시 프로세스 실행
-// 3) 기본 경로: macOS 관리자 인증 창(Touch ID / 암호)으로 disablesleep 1 + root 감시 프로세스 실행
-export const ENABLE_LID_SCRIPT = `f=$1; cmd=$2; lf="$f.lid"
+// 2) 배터리가 부족하면 권한 창 없이 EXIT_LOW_BATTERY로 종료
+// 3) "암호 없이 쓰기"가 등록돼 있으면 즉시 실행 + 사용자 공간 감시 프로세스 실행
+// 4) 기본 경로: macOS 관리자 인증 창(Touch ID / 암호)으로 disablesleep 1 + root 감시 프로세스 실행
+// 옛 .lid는 새 감시 프로세스를 띄우기 전에 지운다. 남아 있으면 새 감시 프로세스가 자기가 교체된 줄 알고 복구 없이 끝난다.
+export function buildEnableLidScript({ pmsetCmd = PMSET, sudoCmd = SUDO, osascriptCmd = OSASCRIPT, interval = 1, batteryInterval = 30 } = {}) {
+  const watchdog = buildLidWatchdogScript({ pmsetCmd, sudoCmd, useSudo: true, interval, batteryInterval });
+  return `f=$1; cmd=$2; lf="$f.lid"
 mkdir -p "$(dirname "$lf")"
-if ${SLEEP_DISABLED_CHECK}; then
+if ${sleepDisabledCheck(pmsetCmd)}; then
   if [ -f "$lf" ]; then
     wpid=$(cat "$lf" 2>/dev/null || true)
     case "$(/bin/ps -o args= -p "$wpid" 2>/dev/null)" in *keep-awake-lid*) exit 0 ;; esac
   fi
 fi
-if /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 1 >/dev/null 2>&1; then
-  /bin/sh -c ${shellQuote(USER_LID_WATCHDOG)} keep-awake-lid "$f" </dev/null >/dev/null 2>&1 &
+${lowBatteryFunction(pmsetCmd)}
+if low_battery; then exit ${EXIT_LOW_BATTERY}; fi
+rm -f "$lf"
+if ${sudoCmd} -k -n ${pmsetCmd} -a disablesleep 1 >/dev/null 2>&1; then
+  /bin/sh -c ${shellQuote(watchdog)} keep-awake-lid "$f" </dev/null >/dev/null 2>&1 &
   wpid=$!
   printf '%s\\n' "$wpid" > "$lf.tmp" && mv "$lf.tmp" "$lf"
   exit 0
 fi
-wpid=$(/usr/bin/osascript -e 'on run argv' -e 'do shell script (item 1 of argv) with administrator privileges' -e 'end run' -- "$cmd") || exit 1
+wpid=$(${osascriptCmd} ${ADMIN_SH} "$cmd") || exit 1
 wpid=$(printf '%s' "$wpid" | tr -d '[:space:]')
 if [ -n "$wpid" ]; then
   printf '%s\\n' "$wpid" > "$lf.tmp" && mv "$lf.tmp" "$lf"
 fi`;
+}
+export const ENABLE_LID_SCRIPT = buildEnableLidScript();
+
+// "암호 없이 쓰기" 등록: 관리자 권한으로 실행할 명령.
+// root만 쓸 수 있는 임시 파일(sudoers.d 밖)에 한 줄을 쓰고 visudo 검증을 통과한 경우에만 설치한다.
+export function buildRegisterCommand(uid, { sudoersFile = SUDOERS_FILE, tmpDir = "/private/tmp", visudoCmd = "/usr/sbin/visudo", installCmd = "/usr/bin/install" } = {}) {
+  const id = String(uid);
+  if (!/^[0-9]+$/.test(id)) throw new Error(`uid가 숫자가 아닙니다: ${id}`);
+  const rule = `#${id} ALL=(root) NOPASSWD: ${PMSET} -a disablesleep 0, ${PMSET} -a disablesleep 1`;
+  return `umask 077; tmp=$(/usr/bin/mktemp ${shellQuote(`${tmpDir}/hee-keep-awake.XXXXXX`)}) || exit 1; trap 'rm -f "$tmp"' EXIT; printf '%s\\n' ${shellQuote(rule)} > "$tmp" || exit 1; ${visudoCmd} -cf "$tmp" >/dev/null || exit 1; ${installCmd} -o root -g wheel -m 0440 "$tmp" ${shellQuote(sudoersFile)}`;
+}
+
+// 해제: 등록 파일 하나만 지운다.
+export function buildUnregisterCommand({ sudoersFile = SUDOERS_FILE } = {}) {
+  return `/bin/rm -f ${shellQuote(sudoersFile)}`;
+}
+
+// sh -c UNREGISTER keep-awake <상태 파일> <해제 명령> <root 실행 명령>
+// 사용자 감시 프로세스가 화면 닫힘 방지를 담당하는 중이면, 해제 뒤에는 복구할 수 없으므로 같은 인증 안에서 root 감시 프로세스로 넘긴다.
+export function buildUnregisterScript({ pmsetCmd = PMSET, osascriptCmd = OSASCRIPT } = {}) {
+  return `f=$1; cmd=$2; enable=$3; lf="$f.lid"
+if ${sleepDisabledCheck(pmsetCmd)} && [ -f "$lf" ]; then
+  wpid=$(cat "$lf" 2>/dev/null || true)
+  case "$(/bin/ps -o args= -p "$wpid" 2>/dev/null)" in
+    *keep-awake-lid*)
+      if [ "$(/bin/ps -o uid= -p "$wpid" 2>/dev/null | tr -d ' ')" = "$(id -u)" ]; then cmd="$cmd || exit 1; $enable"; fi
+      ;;
+  esac
+fi
+out=$(${osascriptCmd} ${ADMIN_SH} "$cmd") || exit 1
+out=$(printf '%s' "$out" | tr -d '[:space:]')
+if [ -n "$out" ]; then
+  printf '%s\\n' "$out" > "$lf.tmp" && mv "$lf.tmp" "$lf"
+fi`;
+}
+export const UNREGISTER_SCRIPT = buildUnregisterScript();
 
 // disablesleep 0 복구 공통 본문:
 // 이미 꺼져 있으면 즉시 종료 -> 비밀번호 없는 sudo 시도 -> 살아 있는 감시 프로세스 복구 대기(최대 2.5초, 암호 창 없음) -> osascript 폴백.
@@ -139,7 +214,7 @@ if ! is_disabled; then
   rm -f "$lf"
   exit 0
 fi
-if /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0 >/dev/null 2>&1; then
+if /usr/bin/sudo -k -n /usr/bin/pmset -a disablesleep 0 >/dev/null 2>&1; then
   rm -f "$lf"
   exit 0
 fi
@@ -162,10 +237,6 @@ fi
 /usr/bin/osascript -e 'do shell script "/usr/bin/pmset -a disablesleep 0" with administrator privileges' >/dev/null || exit 1
 rm -f "$lf"`;
 
-// sh -c DISABLE_LID keep-awake <상태 파일>
-export const DISABLE_LID_SCRIPT = `f=$1
-${DISABLE_LID_BODY}`;
-
 // sh -c STOP keep-awake <상태 파일>: caffeinate를 끄고 상태 파일을 지운 뒤 disablesleep도 0으로 복구한다.
 export const STOP_SCRIPT = `f=$1
 if [ -f "$f" ]; then
@@ -179,7 +250,9 @@ ${DISABLE_LID_BODY}`;
 // 1줄: 상태 파일 내용(없으면 빈 줄)
 // 2줄: 상태 파일 pid의 현재 프로세스 이름(없으면 빈 줄)
 // 3줄: pmset -g 기준 SleepDisabled 상태(1 또는 0)
-export const STATUS_SCRIPT = `f=$1
+// 4줄: "암호 없이 쓰기" 등록 파일 존재 여부(1 또는 0)
+export function buildStatusScript({ sudoersFile = SUDOERS_FILE } = {}) {
+  return `f=$1
 line=""
 comm=""
 if [ -f "$f" ]; then
@@ -193,7 +266,16 @@ sleep_disabled=0
 if ${SLEEP_DISABLED_CHECK}; then
   sleep_disabled=1
 fi
-printf '%s\\n%s\\n%s\\n' "$line" "$comm" "$sleep_disabled"`;
+registered=0
+if [ -e ${shellQuote(sudoersFile)} ]; then registered=1; fi
+printf '%s\\n%s\\n%s\\n%s\\n' "$line" "$comm" "$sleep_disabled" "$registered"`;
+}
+export const STATUS_SCRIPT = buildStatusScript();
+
+// STATUS 출력의 등록 여부. 상태가 null(잠자기 방지 꺼짐)이어도 메뉴에 필요해 parseStatus와 따로 읽는다.
+export function parseRegistered(out) {
+  return String(out ?? "").split("\n")[3]?.trim() === "1";
+}
 
 // STATUS 출력 파서.
 // caffeinate가 살아 있거나 시스템 SleepDisabled=1이면 활성 상태 객체, 둘 다 꺼져 있으면 null.
@@ -227,12 +309,12 @@ export function fmtRemain(left) {
   return m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
 }
 
-// 버튼 툴팁과 메뉴 머리말에 쓰는 상태 문장.
+// 버튼 툴팁 문구. 켜져 있는데 화면 닫힘 방지가 적용되지 않았으면(인증 취소·배터리 부족·자동 해제) 알린다.
 export function statusLabel(state) {
   if (!state) return "잠자기 방지 꺼짐";
   if (state.pid == null && state.sleepDisabled) return "화면 닫힘 잠자기 방지 켜짐";
   const base = state.until == null ? "잠자기 방지 켜짐 · 무기한" : `잠자기 방지 켜짐 · ${fmtRemain(state.left)} 남음`;
-  return state.sleepDisabled ? `${base} · 닫힘 유지` : base;
+  return state.sleepDisabled ? base : `${base} · 화면 닫으면 잠듦`;
 }
 
 // 디스플레이 옵션을 바꿀 때 다시 시작할 길이: 남은 시간을 이어 가고, 무기한은 무기한(0).
@@ -243,8 +325,11 @@ export function restartSeconds(state) {
 // "지금 화면 끄기": 잠자기 방지 상태와 상관없이 디스플레이만 바로 재운다(관리자 권한 불필요).
 export const DISPLAY_SLEEP_NOW = ["/usr/bin/pmset", ["displaysleepnow"]];
 
-// 메뉴 팝업 크기(px): 바깥 여백 + 머리말 + 시간 선택지 + 구분선 + 디스플레이 옵션 + 화면 닫힘 옵션 + "지금 화면 끄기" (+ 켜져 있으면 "잠자기 방지 끄기").
-export const MENU = { width: 224, pad: 6, header: 22, item: 26, divider: 9 };
+// 메뉴 맨 아래의 부가 설명(클릭할 수 없음).
+export const MENU_NOTES = ["이 기능을 켜면, 노트북 화면을 닫아도 잠들지 않습니다.", `단, 배터리가 ${LID_BATTERY_MIN}% 이하가 되면 해제됩니다.`];
+
+// 메뉴 팝업 크기(px): 바깥 여백 + 머리말 + 시간 선택지 + 구분선 + 디스플레이 옵션 + 암호 등록/해제 + "지금 화면 끄기" (+ 켜져 있으면 "잠자기 방지 끄기") + 부가 설명(위 여백 notesTop, 줄 간격 notesGap).
+export const MENU = { width: 264, pad: 6, header: 22, item: 26, caption: 16, divider: 9, notesTop: 8, notesGap: 4 };
 export function menuHeight(active) {
-  return MENU.pad * 2 + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * (active ? 4 : 3);
+  return MENU.pad * 2 + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * (active ? 4 : 3) + MENU.notesTop + MENU.caption * MENU_NOTES.length + MENU.notesGap * (MENU_NOTES.length - 1);
 }

@@ -9,8 +9,14 @@ import {
   STOP_SCRIPT,
   SET_LID_FLAG_SCRIPT,
   ENABLE_LID_SCRIPT,
-  DISABLE_LID_SCRIPT,
   buildRootEnableCommand,
+  buildRegisterCommand,
+  buildUnregisterCommand,
+  UNREGISTER_SCRIPT,
+  ADMIN_OSASCRIPT,
+  EXIT_LOW_BATTERY,
+  LID_BATTERY_MIN,
+  parseRegistered,
   caffeinateArgs,
   parseStatus,
   statusLabel,
@@ -21,7 +27,6 @@ import {
 } from "./logic.js";
 
 const PREF_DISPLAY = "keep-awake.allowDisplaySleep";
-const PREF_LID = "keep-awake.preventLidSleep";
 const REQUEST = "keep-awake.request";
 // 켜진 컵의 커피색: 밝은 테마와 어두운 테마 양쪽에서 읽히는 중간 밝기의 갈색.
 const COFFEE = "#a47148";
@@ -35,11 +40,10 @@ export default class KeepAwake extends View {
     if (props()?.menu) {
       this.handle = cx.focus_handle();
       this.handle.focus();
-      // 열려 있는 동안 1초마다 다시 그려 머리말의 남은 시간이 줄어들게 한다.
-      this.tick = cx.timer.every(1000, (cx) => cx.notify());
       return;
     }
     this.state = null;
+    this.registered = false;
     this.busy = false;
     this.reqNonce = null;
     // herdr-app check는 init을 실제로 실행하므로 외부 프로세스를 띄우지 않는다.
@@ -49,18 +53,56 @@ export default class KeepAwake extends View {
     cx.timer.every(5000, (cx) => this.refresh(cx));
   }
 
-  // 팝업이 닫힐 때 1초 타이머(Task)를 취소한다.
-  async close(_cx) { this.tick?.cancel(); }
-
   get stateFile() { return home() + STATE_REL; }
 
-  async execScript(script, extra = [], timeout = SHORT_TIMEOUT) {
+  // 실행 결과. 시작하지 못했거나 시간이 넘으면 code -1.
+  async runScript(script, extra = [], timeout = SHORT_TIMEOUT) {
     try {
-      const r = await exec("/bin/sh", ["-c", script, "keep-awake", this.stateFile, ...extra], { timeout });
-      return r.code === 0;
+      return await exec("/bin/sh", ["-c", script, "keep-awake", this.stateFile, ...extra], { timeout });
     } catch (_e) {
-      return false;
+      return { code: -1, stdout: "", stderr: "" };
     }
+  }
+
+  async execScript(script, extra = [], timeout = SHORT_TIMEOUT) {
+    return (await this.runScript(script, extra, timeout)).code === 0;
+  }
+
+  // 화면 닫힘 방지를 켠다. 실패하면 상태 파일의 플래그를 되돌리고 사유를 알린다.
+  async enableLid() {
+    const { code } = await this.runScript(ENABLE_LID_SCRIPT, [buildRootEnableCommand(this.stateFile)], AUTH_TIMEOUT);
+    if (code === 0) return;
+    await this.execScript(SET_LID_FLAG_SCRIPT, ["0"]);
+    this.warn(code === EXIT_LOW_BATTERY
+      ? `배터리가 ${LID_BATTERY_MIN}% 이하라 화면 닫힘 방지를 켜지 않았습니다 (일반 잠자기 방지만 유지)`
+      : "화면 닫힘 방지를 켜지 못했습니다 (일반 잠자기 방지만 유지)");
+  }
+
+  // "암호 없이 쓰기" 등록·해제 결과 알림. 인증 창을 취소하면(-128) 아무것도 바뀌지 않으므로 조용히 끝낸다.
+  report(result, done, failed) {
+    if (result.code === 0) notify({ title: "잠자기 방지", body: done });
+    else if (!String(result.stderr).includes("(-128)")) this.warn(failed);
+  }
+
+  register(cx) {
+    this.runTask(cx, async () => {
+      let result;
+      try {
+        const uid = (await exec("/usr/bin/id", ["-u"], { timeout: SHORT_TIMEOUT })).stdout.trim();
+        const [osascript, args] = ADMIN_OSASCRIPT;
+        result = await exec(osascript, [...args, buildRegisterCommand(uid)], { timeout: AUTH_TIMEOUT });
+      } catch (_e) {
+        result = { code: -1, stderr: "" };
+      }
+      this.report(result, "암호를 등록했습니다. 이제 암호 창 없이 켜고 끕니다", "암호를 등록하지 못했습니다");
+    });
+  }
+
+  unregister(cx) {
+    this.runTask(cx, async () => {
+      const result = await this.runScript(UNREGISTER_SCRIPT, [buildUnregisterCommand(), buildRootEnableCommand(this.stateFile)], AUTH_TIMEOUT);
+      this.report(result, "암호 등록을 해제했습니다", "암호 등록을 해제하지 못했습니다");
+    });
   }
 
   warn(body) {
@@ -72,6 +114,7 @@ export default class KeepAwake extends View {
       try {
         const r = await exec("/bin/sh", ["-c", STATUS_SCRIPT, "keep-awake", this.stateFile], { timeout: SHORT_TIMEOUT });
         this.state = parseStatus(r.stdout, Date.now() / 1000);
+        this.registered = parseRegistered(r.stdout);
       } catch (_e) {
         this.state = null;
       }
@@ -90,21 +133,13 @@ export default class KeepAwake extends View {
     });
   }
 
-  start(seconds, allowDisplaySleep, preventLidSleep, cx) {
-    const hadSleepDisabled = !!this.state?.sleepDisabled;
+  // keepLid를 주지 않으면 화면 닫힘 방지를 함께 켠다. 주면(디스플레이 옵션 변경) 그 상태를 이어 가고 인증 창을 띄우지 않는다.
+  start(seconds, allowDisplaySleep, cx, keepLid) {
+    const lid = keepLid ?? true;
     this.runTask(cx, async () => {
-      const args = [String(seconds), allowDisplaySleep ? "1" : "0", preventLidSleep ? "1" : "0", ...caffeinateArgs({ seconds, allowDisplaySleep })];
+      const args = [String(seconds), allowDisplaySleep ? "1" : "0", lid ? "1" : "0", ...caffeinateArgs({ seconds, allowDisplaySleep })];
       await this.execScript(START_SCRIPT, args);
-      if (preventLidSleep) {
-        const ok = await this.execScript(ENABLE_LID_SCRIPT, [buildRootEnableCommand(this.stateFile)], AUTH_TIMEOUT);
-        if (!ok) {
-          await this.execScript(SET_LID_FLAG_SCRIPT, ["0"]);
-          this.warn("화면 닫힘 잠자기 방지를 켜지 못했습니다 (일반 잠자기 방지만 유지)");
-        }
-      } else if (hadSleepDisabled) {
-        const ok = await this.execScript(DISABLE_LID_SCRIPT, [], AUTH_TIMEOUT);
-        if (!ok) this.warn("화면 닫힘 잠자기 방지를 끄지 못했습니다 (관리자 권한 필요)");
-      }
+      if (keepLid === undefined) await this.enableLid();
     });
   }
 
@@ -116,68 +151,29 @@ export default class KeepAwake extends View {
     });
   }
 
-  toggleLid(prevent, cx) {
-    const s = this.state;
-    if (!s) {
-      setShared(PREF_LID, prevent);
-      return;
-    }
-    if (prevent) {
-      this.runTask(cx, async () => {
-        await this.execScript(SET_LID_FLAG_SCRIPT, ["1"]);
-        const ok = await this.execScript(ENABLE_LID_SCRIPT, [buildRootEnableCommand(this.stateFile)], AUTH_TIMEOUT);
-        if (ok) {
-          setShared(PREF_LID, true);
-        } else {
-          await this.execScript(SET_LID_FLAG_SCRIPT, ["0"]);
-          this.warn("화면 닫힘 잠자기 방지를 켜지 못했습니다 (관리자 권한 필요)");
-        }
-      });
-      return;
-    }
-    setShared(PREF_LID, false);
-    this.runTask(cx, async () => {
-      let ok;
-      if (s.pid != null) {
-        await this.execScript(SET_LID_FLAG_SCRIPT, ["0"]);
-        ok = await this.execScript(DISABLE_LID_SCRIPT, [], AUTH_TIMEOUT);
-      } else {
-        ok = await this.execScript(STOP_SCRIPT, [], AUTH_TIMEOUT);
-      }
-      if (!ok) this.warn("화면 닫힘 잠자기 방지를 끄지 못했습니다 (관리자 권한 필요)");
-    });
-  }
-
-  openMenu(prefDisplay, prefLid) {
-    const s = this.state;
-    const preventLidSleep = s ? !!s.sleepDisabled : prefLid;
+  openMenu(prefDisplay) {
+    const active = !!this.state;
     openOverlay({
       mod: "keep-awake",
       kind: "popup",
       at: "pointer",
       width: MENU.width,
-      height: menuHeight(!!s),
-      props: {
-        menu: true,
-        active: !!s,
-        pid: s?.pid ?? null,
-        until: s?.until ?? null,
-        sleepDisabled: !!s?.sleepDisabled,
-        allowDisplaySleep: prefDisplay,
-        preventLidSleep,
-      },
+      height: menuHeight(active),
+      props: { menu: true, active, allowDisplaySleep: prefDisplay, registered: this.registered },
     });
   }
 
   // 메뉴 팝업(props { menu: true }인 이 mod)의 선택은 shared 요청으로 들어온다.
-  handleRequest(req, prefDisplay, prefLid, cx) {
-    if (req.action === "start") this.start(req.seconds, prefDisplay, this.state?.sleepDisabled ? true : prefLid, cx);
+  handleRequest(req, prefDisplay, cx) {
+    if (req.action === "start") this.start(req.seconds, prefDisplay, cx);
     else if (req.action === "stop") this.stop(cx);
     else if (req.action === "display") {
       setShared(PREF_DISPLAY, !!req.allow);
-      if (this.state?.pid != null) this.start(restartSeconds(this.state), !!req.allow, !!this.state.sleepDisabled, cx);
-    } else if (req.action === "lid") {
-      this.toggleLid(!!req.prevent, cx);
+      if (this.state?.pid != null) this.start(restartSeconds(this.state), !!req.allow, cx, !!this.state.sleepDisabled);
+    } else if (req.action === "register") {
+      this.register(cx);
+    } else if (req.action === "unregister") {
+      this.unregister(cx);
     } else if (req.action === "displayOff") {
       // 팝업이 닫힌 뒤 바 인스턴스에서 실행한다. 실패해도 바 상태와는 무관하므로 무시한다.
       cx.spawn(async () => { try { await exec(...DISPLAY_SLEEP_NOW, { timeout: SHORT_TIMEOUT }); } catch (_e) { /* 무시 */ } });
@@ -187,21 +183,19 @@ export default class KeepAwake extends View {
   render(cx) {
     if (props()?.menu) return renderMenu(this.handle);
     const prefDisplay = shared(PREF_DISPLAY) === true;
-    const prefLid = shared(PREF_LID) === true;
     const req = shared(REQUEST);
-    if (req && req.nonce !== this.reqNonce) { this.reqNonce = req.nonce; setShared(REQUEST, null); this.handleRequest(req, prefDisplay, prefLid, cx); }
+    if (req && req.nonce !== this.reqNonce) { this.reqNonce = req.nonce; setShared(REQUEST, null); this.handleRequest(req, prefDisplay, cx); }
     const t = theme();
     const s = this.state;
     const label = statusLabel(s);
     return h_flex().size_full().pr(14).gap(0).items_center().justify_end().bg(t.chrome).font_family(settings().font_family ?? "JetBrains Mono").text_size(11.5).text_color(t.muted)
       .child(div().w(1).h(14).mr(8).bg(t.border))
-      .child(h_flex().id("keep-awake-button").relative().h(18).px(6).items_center().rounded(4).cursor_pointer().hover((e) => e.bg(t.hover))
+      .child(h_flex().id("keep-awake-button").h(18).px(6).items_center().rounded(4).cursor_pointer().hover((e) => e.bg(t.hover))
         .tooltip(label).accessibility_label(label)
         // 바 블록이 window_drag 영역이라 눌러도 창 드래그가 시작되지 않게 한다.
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { if (this.state) this.stop(cx); else this.start(0, prefDisplay, prefLid, cx); })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openMenu(prefDisplay, prefLid); })
-        .child(svg(s ? "mods/keep-awake/cup-on.svg" : "mods/keep-awake/cup.svg").size(14).text_color(s ? COFFEE : t.dim))
-        .when(!!s?.sleepDisabled, (e) => e.child(div().absolute().top(1).right(2).size(5).rounded_full().bg(t.working ?? t.accent))));
+        .on_click((_e, cx) => { if (this.state) this.stop(cx); else this.start(0, prefDisplay, cx); })
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openMenu(prefDisplay); })
+        .child(svg(s ? "mods/keep-awake/cup-on.svg" : "mods/keep-awake/cup.svg").size(14).text_color(s ? COFFEE : t.dim)));
   }
 }
