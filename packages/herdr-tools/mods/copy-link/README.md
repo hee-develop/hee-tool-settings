@@ -12,7 +12,7 @@
 
 ## 조작
 
-- 터미널에서 Antigravity CLI 상태줄의 세션 ID 배지 등 `https://copy.invalid/` 링크를 Cmd+클릭합니다.
+- 터미널에서 Claude Code·Antigravity CLI 상태줄의 세션 ID 배지 등 `https://copy.invalid/` 링크를 Cmd+클릭합니다.
 - 복사 성공 시 토스트 알림이 2초 동안 표시됩니다.
 
 ## 구조
@@ -30,4 +30,4 @@ herdr 내장 mod의 복제본이 아니라 이 저장소에서 새로 작성한 
 
 - macOS `/usr/bin/pbcopy` 및 `/bin/sh`.
 - 레이아웃 루트(`my-main.json`)의 `"link_handlers"`에 `"copy-link"` 등록.
-- 상태줄에서 복사 링크를 출력하려면 [agy-tools 상태줄](../../../agy-tools/statusline/README.md)(`~/.gemini/antigravity-cli/statusline.sh`) 등 호출 측에서 OSC 8 하이퍼링크를 감싸야 합니다.
+- 상태줄에서 복사 링크를 출력하려면 [claude-tools 상태줄](../../../claude-tools/statusline/README.md)(`~/.claude/statusline-command.sh`), [agy-tools 상태줄](../../../agy-tools/statusline/README.md)(`~/.gemini/antigravity-cli/statusline.sh`) 등 호출 측에서 OSC 8 하이퍼링크를 감싸야 합니다.
