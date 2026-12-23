@@ -17,15 +17,13 @@ import {
   EXIT_LOW_BATTERY,
   LID_BATTERY_MIN,
   parseRegistered,
-  parseLockOnLid,
   parseDuration,
   SET_DURATION_SCRIPT,
-  SET_LOCK_ON_LID_SCRIPT,
-  ENSURE_LOCK_WATCH_SCRIPT,
+  DISABLE_LID_SCRIPT,
+  lidMark,
   caffeinateArgs,
   parseStatus,
   statusLabel,
-  menuStatus,
   restartSeconds,
   menuHeight,
   MENU,
@@ -50,7 +48,6 @@ export default class KeepAwake extends View {
     }
     this.state = null;
     this.registered = false;
-    this.lockOnLid = false;
     this.duration = 0;
     this.busy = false;
     this.reqNonce = null;
@@ -125,10 +122,7 @@ export default class KeepAwake extends View {
         const r = await exec("/bin/sh", ["-c", STATUS_SCRIPT, "keep-awake", this.stateFile], { timeout: SHORT_TIMEOUT });
         this.state = parseStatus(r.stdout, Date.now() / 1000);
         this.registered = parseRegistered(r.stdout);
-        this.lockOnLid = parseLockOnLid(r.stdout);
         this.duration = parseDuration(r.stdout);
-        // Herdr를 다시 시작했거나 감시 프로세스가 죽었으면 다시 띄운다.
-        if (this.lockOnLid) await this.execScript(ENSURE_LOCK_WATCH_SCRIPT);
       } catch (_e) {
         this.state = null;
       }
@@ -167,11 +161,16 @@ export default class KeepAwake extends View {
     });
   }
 
-  // 켜고 끈 뒤 runTask의 refresh가 감시 프로세스를 띄운다.
-  setLockOnLid(on, cx) {
+  // 메뉴에서 화면 닫힘 방지만 직접 켜고 끈다. 잠자기 방지가 꺼져 있을 때 켜면 함께 켠다.
+  setLid(on, prefDisplay, cx) {
+    if (on && this.state?.pid == null) { this.start(this.duration, prefDisplay, cx); return; }
     this.runTask(cx, async () => {
-      const ok = await this.execScript(SET_LOCK_ON_LID_SCRIPT, [on ? "1" : "0"]);
-      if (!ok) this.warn(on ? "이 macOS에서는 화면을 잠글 수 없어 켜지 못했습니다" : "화면 닫으면 잠금을 끄지 못했습니다");
+      if (on) {
+        await this.execScript(SET_LID_FLAG_SCRIPT, ["1"]);
+        await this.enableLid();
+      } else if (!(await this.execScript(DISABLE_LID_SCRIPT, [], AUTH_TIMEOUT))) {
+        this.warn("화면 닫힘 방지를 끄지 못했습니다 (관리자 권한 필요)");
+      }
     });
   }
 
@@ -183,7 +182,7 @@ export default class KeepAwake extends View {
       at: "pointer",
       width: MENU.width,
       height: menuHeight(active),
-      props: { menu: true, active, status: menuStatus(this.state), allowDisplaySleep: prefDisplay, duration: this.duration, lockOnLid: this.lockOnLid, registered: this.registered },
+      props: { menu: true, active, lidMark: lidMark(this.state), duration: this.duration, allowDisplaySleep: prefDisplay, registered: this.registered },
     });
   }
 
@@ -193,9 +192,9 @@ export default class KeepAwake extends View {
     else if (req.action === "stop") this.stop(cx);
     else if (req.action === "display") {
       setShared(PREF_DISPLAY, !!req.allow);
-      if (this.state?.pid != null) this.start(restartSeconds(this.state), !!req.allow, cx, this.state.sleepDisabled || this.state.lidPaused);
-    } else if (req.action === "lockOnLid") {
-      this.setLockOnLid(!!req.on, cx);
+      if (this.state?.pid != null) this.start(restartSeconds(this.state), !!req.allow, cx, this.state.sleepDisabled || this.state.lidWatched);
+    } else if (req.action === "lid") {
+      this.setLid(!!req.on, prefDisplay, cx);
     } else if (req.action === "register") {
       this.register(cx);
     } else if (req.action === "unregister") {
