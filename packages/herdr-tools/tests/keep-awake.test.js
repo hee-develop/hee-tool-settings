@@ -12,7 +12,7 @@ import {
   restartSeconds,
   menuHeight,
   MENU,
-  MENU_NOTES,
+  LID_NOTE,
   DURATIONS,
   DISPLAY_SLEEP_NOW,
   shellQuote,
@@ -20,8 +20,11 @@ import {
   buildRootEnableCommand,
   START_SCRIPT,
   SET_LID_FLAG_SCRIPT,
-  STOP_SCRIPT,
-  STATUS_SCRIPT,
+  buildStopScript,
+  buildDisableLidScript,
+  SET_DURATION_SCRIPT,
+  parseDuration,
+  lidMark,
   buildStatusScript,
   parseRegistered,
   buildRegisterCommand,
@@ -50,7 +53,7 @@ test("shellQuote: 특수문자와 작은따옴표를 안전하게 이스케이�
 
 test("buildRootEnableCommand: disablesleep 1 실행과 감시 프로세스 백그라운드 실행 포함", () => {
   const cmd = buildRootEnableCommand("/Users/x/state/keep-awake");
-  assert.match(cmd, /^\/usr\/bin\/pmset -a disablesleep 1 \|\| exit 1; /);
+  assert.ok(cmd.includes("paused=0; if low_battery; then paused=1; fi\n/usr/bin/pmset -a disablesleep $((1 - paused)) || exit 1; "));
   assert.ok(cmd.includes("keep-awake-lid"));
   assert.ok(cmd.includes("'/Users/x/state/keep-awake'"));
   assert.ok(cmd.includes("</dev/null >/dev/null 2>&1 & echo $!"));
@@ -63,6 +66,8 @@ test("parseStatus: 시간 제한, 무기한, 디스플레이 플래그, 화면 �
     left: 600,
     allowDisplaySleep: false,
     sleepDisabled: false,
+    lidWatched: false,
+    lidPaused: false,
   });
   assert.deepEqual(parseStatus("123 0 1 0 1\ncaffeinate\n1\n", NOW), {
     pid: 123,
@@ -70,6 +75,8 @@ test("parseStatus: 시간 제한, 무기한, 디스플레이 플래그, 화면 �
     left: null,
     allowDisplaySleep: true,
     sleepDisabled: true,
+    lidWatched: false,
+    lidPaused: false,
   });
   // 이전 2줄 형식 출력과도 호환
   assert.deepEqual(parseStatus("123 0 1 0\ncaffeinate\n", NOW), {
@@ -78,6 +85,8 @@ test("parseStatus: 시간 제한, 무기한, 디스플레이 플래그, 화면 �
     left: null,
     allowDisplaySleep: true,
     sleepDisabled: false,
+    lidWatched: false,
+    lidPaused: false,
   });
 });
 
@@ -88,6 +97,8 @@ test("parseStatus: caffeinate 없이 SleepDisabled=1만 켜진 시스템 고아 
     left: null,
     allowDisplaySleep: false,
     sleepDisabled: true,
+    lidWatched: false,
+    lidPaused: false,
   });
   assert.deepEqual(parseStatus("5 0 0 0 1\nzsh\n1\n", NOW), {
     pid: null,
@@ -95,6 +106,8 @@ test("parseStatus: caffeinate 없이 SleepDisabled=1만 켜진 시스템 고아 
     left: null,
     allowDisplaySleep: false,
     sleepDisabled: true,
+    lidWatched: false,
+    lidPaused: false,
   });
 });
 
@@ -127,6 +140,23 @@ test("statusLabel: 화면 닫힘 방지가 적용되지 않은 상태를 알린�
   assert.equal(statusLabel({ pid: null, until: null, left: null, sleepDisabled: true }), "화면 닫힘 잠자기 방지 켜짐");
 });
 
+test("lidWatched·lidPaused: 배터리 부족으로 풀린 것과 다른 이유로 풀린 것을 구분한다", () => {
+  const read = (out) => { const { lidWatched, lidPaused } = parseStatus(out, NOW); return [lidWatched, lidPaused]; };
+  assert.deepEqual(read("5 0 0 0 1\ncaffeinate\n0\n1\n1\n1\n"), [true, true]);
+  assert.deepEqual(read("5 0 0 0 1\ncaffeinate\n0\n1\n1\n0\n"), [true, false]);
+  assert.deepEqual(read("5 0 0 0 1\ncaffeinate\n1\n1\n1\n0\n"), [true, false]);
+  assert.deepEqual(read("5 0 0 0 1\ncaffeinate\n0\n1\n0\n1\n"), [false, false]);
+  assert.deepEqual(read("5 0 0 0 0\ncaffeinate\n0\n1\n1\n1\n"), [false, false]);
+});
+
+test("lidMark: 적용 중, 배터리 부족, 그 밖을 구분한다", () => {
+  const on = { pid: 1, until: null, left: null, sleepDisabled: false, lidWatched: true, lidPaused: false };
+  assert.equal(lidMark({ ...on, sleepDisabled: true }), "✓");
+  assert.equal(lidMark({ ...on, lidPaused: true }), "일시 해제");
+  assert.equal(lidMark(on), "꺼짐");
+  assert.equal(lidMark(null), "꺼짐");
+});
+
 test("restartSeconds: 남은 시간을 잇고 무기한은 0", () => {
   assert.equal(restartSeconds(null), 0);
   assert.equal(restartSeconds({ left: null }), 0);
@@ -134,14 +164,14 @@ test("restartSeconds: 남은 시간을 잇고 무기한은 0", () => {
   assert.equal(restartSeconds({ left: 0.2 }), 1);
 });
 
-test("menuHeight: 켜져 있으면 \"잠자기 방지 끄기\" 한 줄만큼 높다", () => {
-  assert.equal(menuHeight(true) - menuHeight(false), MENU.item);
+test("menuHeight: 켜져 있으면 구분선과 \"잠자기 방지 끄기\" 한 줄만큼 높다", () => {
+  assert.equal(menuHeight(true) - menuHeight(false), MENU.divider + MENU.item);
 });
 
-test("menuHeight: 꺼져 있을 때는 옵션, 등록, \"지금 화면 끄기\" 세 줄과 부가 설명 두 줄", () => {
-  assert.equal(MENU_NOTES.length, 2);
-  assert.ok(MENU_NOTES[1].includes(`${LID_BATTERY_MIN}%`));
-  assert.equal(menuHeight(false), MENU.pad * 2 + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * 3 + MENU.notesTop + MENU.caption * 2 + MENU.notesGap);
+test("menuHeight: 꺼져 있을 때의 높이와 배터리 안내 문구", () => {
+  assert.ok(LID_NOTE.includes(`${LID_BATTERY_MIN}%`));
+  const { pad, status, divider, header, item, caption } = MENU;
+  assert.equal(menuHeight(false), pad * 2 + status + divider * 3 + header * 2 + item * (DURATIONS.length + 4) + caption * 2);
 });
 
 test("DISPLAY_SLEEP_NOW: pmset displaysleepnow", () => {
@@ -152,11 +182,11 @@ const canRun = process.platform === "darwin" && fs.existsSync("/usr/bin/caffeina
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitGone(pid, tries = 40) {
+async function waitGone(pid, tries = 200) {
   for (let i = 0; i < tries && alive(pid); i++) await sleep(50);
   return !alive(pid);
 }
-async function waitForFile(file, tries = 40) {
+async function waitForFile(file, tries = 200) {
   for (let i = 0; i < tries && !fs.existsSync(file); i++) await sleep(50);
   return fs.existsSync(file);
 }
@@ -165,6 +195,7 @@ const sh = (script, ...args) => execFileSync("/bin/sh", ["-c", script, "keep-awa
 test("통합: 시작 → 플래그 변경 → 재시작(교체) → 중지", { skip: !canRun }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keep-awake-"));
   const file = path.join(dir, "state", "keep-awake");
+  const env = fakeEnv();
   const pids = [];
   try {
     const args = ["5", "0", "0", ...caffeinateArgs({ seconds: 5, allowDisplaySleep: false })];
@@ -179,7 +210,7 @@ test("통합: 시작 → 플래그 변경 → 재시작(교체) → 중지", { s
     assert.equal(Number(fs.readFileSync(file, "utf8").trim().split(" ")[0]), pid1, "플래그 변경은 caffeinate를 재시작하지 않는다");
 
     const now = Date.now() / 1000;
-    const st = parseStatus(sh(STATUS_SCRIPT, file), now);
+    const st = parseStatus(sh(buildStatusScript({ pmsetCmd: env.pmset }), file), now);
     assert.ok(st, "활성 상태여야 한다");
     assert.equal(st.pid, pid1);
     assert.ok(Math.abs(st.until - (now + 5)) < 3);
@@ -190,12 +221,16 @@ test("통합: 시작 → 플래그 변경 → 재시작(교체) → 중지", { s
     assert.ok(await waitGone(pid1), "이전 caffeinate는 교체되어 끝나야 한다");
     assert.ok(alive(pid2));
 
-    sh(STOP_SCRIPT, file);
+    // 실제 pmset·sudo를 부르면 사용자가 켜 둔 화면 닫힘 방지가 꺼지므로 가짜만 쓴다.
+    fs.writeFileSync(env.disabled, "");
+    sh(buildStopScript({ pmsetCmd: env.pmset, sudoCmd: env.sudo, osascriptCmd: env.osascript }), file);
+    assert.match(env.readLog(), /pmset -a disablesleep 0/);
     assert.ok(await waitGone(pid2), "중지 후 caffeinate가 없어야 한다");
     assert.equal(fs.existsSync(file), false);
-    assert.equal(parseStatus(sh(STATUS_SCRIPT, file), Date.now() / 1000), null);
+    assert.equal(parseStatus(sh(buildStatusScript({ pmsetCmd: env.pmset }), file), Date.now() / 1000), null);
   } finally {
     for (const pid of pids) { try { process.kill(pid); } catch { /* 이미 종료 */ } }
+    fs.rmSync(env.dir, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -248,8 +283,8 @@ test("통합: 화면 닫힘 감시 프로세스는 재시작을 견디고 옵션
     const pid3 = Number(sh(START_SCRIPT, file, "1", "0", "1", ...caffeinateArgs({ seconds: 1, allowDisplaySleep: false })).trim());
     pids.push(pid3);
     const w3 = spawnWatchdog();
-    assert.ok(await waitGone(pid3, 60), "1초 타이머 caffeinate는 스스로 끝나야 한다");
-    assert.ok(await waitForFile(log, 40), "타이머 만료 시 disablesleep 0을 복구해야 한다");
+    assert.ok(await waitGone(pid3), "1초 타이머 caffeinate는 스스로 끝나야 한다");
+    assert.ok(await waitForFile(log), "타이머 만료 시 disablesleep 0을 복구해야 한다");
     assert.ok(await waitGone(w3), "타이머 만료 후 감시 프로세스가 종료해야 한다");
     assert.equal(fs.readFileSync(log, "utf8").trim(), "-a disablesleep 0");
   } finally {
@@ -299,7 +334,8 @@ function fakeEnv() {
   const pmset = script("pmset", `case "$*" in
   "-g batt") cat ${shellQuote(batt)} ;;
   "-g") if [ -f ${shellQuote(disabled)} ]; then echo " SleepDisabled 1"; fi ;;
-  *) echo "pmset $*" >> ${shellQuote(log)} ;;
+  *) echo "pmset $*" >> ${shellQuote(log)}
+    case "$*" in *"disablesleep 1") : > ${shellQuote(disabled)} ;; *"disablesleep 0") rm -f ${shellQuote(disabled)} ;; esac ;;
 esac`);
   const sudo = script("sudo", `echo "sudo $*" >> ${shellQuote(log)}\n[ "$1 $2" = "-k -n" ] || exit 1\nshift 2\nexec "$@"`);
   const osascript = script("osascript", `echo osascript >> ${shellQuote(log)}\nexit 1`);
@@ -318,12 +354,13 @@ function enableCode(env) {
   }
 }
 
-test("배터리 판정: 배터리 전원이고 임계값 이하일 때만 켜지 않는다", darwin, async () => {
+test("배터리 판정: 배터리 전원이고 임계값 이하일 때만 일시 해제로 시작한다", darwin, async () => {
   const env = fakeEnv();
   try {
     env.setBattery("Battery Power", LID_BATTERY_MIN);
     assert.equal(enableCode(env), EXIT_LOW_BATTERY);
-    assert.equal(env.readLog(), "", "sudo·인증 창을 부르지 않는다");
+    assert.doesNotMatch(env.readLog(), /disablesleep 1|osascript/);
+    assert.ok(await waitGone(Number(fs.readFileSync(`${env.file}.lid`, "utf8"))));
 
     const passing = [
       () => env.setBattery("Battery Power", LID_BATTERY_MIN + 1),
@@ -346,7 +383,7 @@ test("배터리 판정: 배터리 전원이고 임계값 이하일 때만 켜지
   }
 });
 
-test("감시 프로세스: 배터리가 임계값 이하가 되면 disablesleep 0으로 복구하고 끝난다. 옛 .lid가 있어도 동작", { skip: !canRun }, async () => {
+test("감시 프로세스: 배터리 부족이면 일시 해제하고 충전하면 다시 켠다. 옛 .lid가 있어도 동작", { skip: !canRun }, async () => {
   const env = fakeEnv();
   const pids = [];
   try {
@@ -361,8 +398,46 @@ test("감시 프로세스: 배터리가 임계값 이하가 되면 disablesleep 
     assert.doesNotMatch(env.readLog(), /disablesleep 0/);
 
     env.setBattery("Battery Power", 15);
-    assert.ok(await waitGone(watchdog), "배터리 부족이면 종료");
-    assert.match(env.readLog(), /sudo -k -n .*pmset -a disablesleep 0\npmset -a disablesleep 0\n/);
+    const applied = () => env.readLog().split("\n").filter((l) => l.startsWith("pmset ")).map((l) => l.at(-1)).join("");
+    const waitApplied = async (want) => {
+      for (let i = 0; i < 60 && applied() !== want; i++) await sleep(50);
+      assert.equal(applied(), want);
+    };
+    await waitApplied("10");
+    await sleep(500);
+    assert.equal(applied(), "10", "일시 해제는 한 번만 적용한다");
+    assert.ok(alive(watchdog), "충전을 기다린다");
+    assert.equal(parseStatus(sh(buildStatusScript({ pmsetCmd: env.pmset }), env.file), Date.now() / 1000).lidPaused, true);
+    assert.equal(enableCode(env), EXIT_LOW_BATTERY, "일시 해제 중 다시 켜도 감시 프로세스를 늘리지 않는다");
+    assert.equal(Number(fs.readFileSync(`${env.file}.lid`, "utf8")), watchdog);
+
+    env.setBattery("AC Power", 15);
+    await waitApplied("101");
+    env.setBattery("Battery Power", 15);
+    await waitApplied("1010");
+
+    sh(SET_LID_FLAG_SCRIPT, env.file, "0");
+    assert.ok(await waitGone(watchdog), "끄면 일시 해제 중에도 종료");
+    assert.equal(applied().at(-1), "0");
+  } finally {
+    for (const pid of pids) { try { process.kill(pid); } catch { /* 이미 종료 */ } }
+    fs.rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test("감시 프로세스: 배터리 부족 상태에서 켜도 충전하면 disablesleep 1을 적용한다", { skip: !canRun }, async () => {
+  const env = fakeEnv();
+  const pids = [];
+  try {
+    env.setBattery("Battery Power", 10);
+    pids.push(Number(sh(START_SCRIPT, env.file, "20", "0", "1", ...caffeinateArgs({ seconds: 20, allowDisplaySleep: false })).trim()));
+    assert.equal(enableCode(env), EXIT_LOW_BATTERY);
+    pids.push(Number(fs.readFileSync(`${env.file}.lid`, "utf8")));
+    env.setBattery("Battery Power", LID_BATTERY_MIN + 1);
+    for (let i = 0; i < 60 && !/disablesleep 1/.test(env.readLog()); i++) await sleep(50);
+    assert.match(env.readLog(), /pmset -a disablesleep 1/);
+    sh(SET_LID_FLAG_SCRIPT, env.file, "0");
+    assert.ok(await waitGone(pids[1]));
   } finally {
     for (const pid of pids) { try { process.kill(pid); } catch { /* 이미 종료 */ } }
     fs.rmSync(env.dir, { recursive: true, force: true });
@@ -397,11 +472,10 @@ test("해제: 사용자 감시 프로세스가 담당 중이면 root 감시 프�
   const owner = spawn("/bin/sh", ["-c", "sleep 5; :", "keep-awake-lid"], { stdio: "ignore" });
   try {
     const osascript = env.script("admin", `for a; do last=$a; done\nprintf '%s' "$last" > ${shellQuote(env.log)}\ncase "$last" in *ENABLE*) echo 4242 ;; esac`);
-    const script = buildUnregisterScript({ pmsetCmd: env.pmset, osascriptCmd: osascript });
+    const script = buildUnregisterScript({ osascriptCmd: osascript });
     sh(script, env.file, "REMOVE", "ENABLE");
     assert.equal(env.readLog(), "REMOVE", "담당 중이 아니면 해제만 한다");
 
-    fs.writeFileSync(env.disabled, "");
     fs.writeFileSync(`${env.file}.lid`, `${owner.pid}\n`);
     await sleep(100);
     sh(script, env.file, "REMOVE", "ENABLE");
@@ -434,4 +508,61 @@ test("감시 프로세스: 옛 .lid가 늦게 갱신돼도 교체로 오판하�
     for (const pid of pids) { try { process.kill(pid); } catch { /* 이미 종료 */ } }
     fs.rmSync(env.dir, { recursive: true, force: true });
   }
+});
+
+test("감시 프로세스: 다른 이유로 풀려도 다시 켜고, 직접 끄면 잠자기 방지는 둔 채 끝난다", { skip: !canRun }, async () => {
+  const env = fakeEnv();
+  const cmds = { pmsetCmd: env.pmset, sudoCmd: env.sudo, osascriptCmd: env.osascript };
+  const status = () => parseStatus(sh(buildStatusScript({ pmsetCmd: env.pmset }), env.file), Date.now() / 1000);
+  const waitDisabled = async (want) => {
+    for (let i = 0; i < 60 && status().sleepDisabled !== want; i++) await sleep(50);
+    assert.equal(status().sleepDisabled, want);
+  };
+  const pids = [];
+  try {
+    env.setBattery("Battery Power", 80);
+    const pid = Number(sh(START_SCRIPT, env.file, "20", "0", "1", ...caffeinateArgs({ seconds: 20, allowDisplaySleep: false })).trim());
+    pids.push(pid);
+    assert.equal(enableCode(env), 0);
+    const watchdog = Number(fs.readFileSync(`${env.file}.lid`, "utf8"));
+    pids.push(watchdog);
+    await waitDisabled(true);
+    fs.rmSync(env.disabled); // 다른 프로그램이 disablesleep 0을 적용
+    await waitDisabled(true);
+    assert.ok(alive(watchdog));
+
+    sh(buildDisableLidScript(cmds), env.file);
+    assert.ok(await waitGone(watchdog));
+    assert.ok(alive(pid), "잠자기 방지는 유지");
+    await sleep(300);
+    assert.deepEqual([status().sleepDisabled, status().lidWatched], [false, false]);
+
+    sh(SET_LID_FLAG_SCRIPT, env.file, "1");
+    assert.equal(enableCode(env), 0, "직접 다시 켜기");
+    pids.push(Number(fs.readFileSync(`${env.file}.lid`, "utf8")));
+    await waitDisabled(true);
+    assert.equal(status().lidWatched, true);
+    assert.doesNotMatch(env.readLog(), /osascript/);
+  } finally {
+    sh(SET_LID_FLAG_SCRIPT, env.file, "0");
+    if (pids[2]) await waitGone(pids[2]);
+    for (const pid of pids) { try { process.kill(pid); } catch { /* 이미 종료 */ } }
+    fs.rmSync(env.dir, { recursive: true, force: true });
+  }
+});
+
+test("마지막에 고른 시간: 파일로 기억하고, 없거나 선택지에 없는 값이면 무기한", () => {
+  const env = fakeEnv();
+  try {
+    const file = path.join(env.dir, "new", "keep-awake");
+    const saved = () => parseDuration(sh(buildStatusScript({ pmsetCmd: env.pmset }), file));
+    assert.equal(saved(), 0);
+    for (const { seconds } of DURATIONS) {
+      sh(SET_DURATION_SCRIPT, file, String(seconds));
+      assert.equal(saved(), seconds);
+    }
+    sh(SET_DURATION_SCRIPT, file, "77");
+    assert.equal(saved(), 0);
+    assert.equal(parseDuration(undefined), 0);
+  } finally { fs.rmSync(env.dir, { recursive: true, force: true }); }
 });
