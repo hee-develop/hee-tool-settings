@@ -391,7 +391,7 @@ export const DISPLAY_SLEEP_NOW = ["/usr/bin/pmset", ["displaysleepnow"]];
 export const LID_NOTE = `배터리 ${LID_BATTERY_MIN}% 이하면 해제되고, 충전하면 다시 켜집니다.`;
 export const MENU_NOTE = "이 기능을 켜면, 노트북 화면을 닫아도 잠들지 않습니다.";
 
-// 메뉴 팝업 크기(px): 바깥 여백 + 켜짐/꺼짐과 설명 + 구분선 + 머리말 + 시간 선택지 + 구분선 + 화면 닫힘 머리말 + "화면 닫아도 잠들지 않음" + 배터리 안내 + 암호 등록/해제 + 구분선 + "지금 화면 끄기" + 디스플레이 옵션 (+ 켜져 있으면 구분선 + "잠자기 방지 끄기").
+// 메뉴 팝업 크기(px): 바깥 여백 + 켜짐/꺼짐과 설명 + 구분선 + 머리말 + 시간 선택지 + 구분선 + 화면 닫힘 머리말 + 배터리 안내 + "화면 닫아도 잠들지 않음" + 암호 등록/해제 + 구분선 + "지금 화면 끄기" + 디스플레이 옵션 (+ 켜져 있으면 구분선 + "잠자기 방지 끄기").
 export const MENU = { width: 264, pad: 6, status: 24, header: 22, item: 26, caption: 16, divider: 9 };
 export function menuHeight(active) {
   return MENU.pad * 2 + MENU.status + MENU.caption + MENU.divider + MENU.header + MENU.item * DURATIONS.length

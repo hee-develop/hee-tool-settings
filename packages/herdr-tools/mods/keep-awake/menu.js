@@ -1,4 +1,4 @@
-// keep-awake 우클릭 팝업 화면: 켜짐/꺼짐과 설명, 머리말, 시간 선택지, 화면 닫힘 묶음("화면 닫아도 잠들지 않음", 배터리 안내, 암호 등록/해제), "지금 화면 끄기", "디스플레이 꺼짐 방지", "잠자기 방지 끄기".
+// keep-awake 우클릭 팝업 화면: 켜짐/꺼짐과 설명, 머리말, 시간 선택지, 화면 닫힘 묶음(배터리 안내, "화면 닫아도 잠들지 않음", 암호 등록/해제), "지금 화면 끄기", "디스플레이 꺼짐 방지", "잠자기 방지 끄기".
 // props { menu: true, active, lidMark(lidMark 결과), duration(마지막에 고른 초), allowDisplaySleep, registered }.
 // 여기서는 아무것도 실행하지 않는다: 항목을 고르면 shared("keep-awake.request", { nonce, ... })를 쓰고, 바 인스턴스가 처리한다.
 
@@ -44,9 +44,9 @@ export function renderMenu(handle) {
       .when(d.seconds === p.duration, (e) => e.child(check()))))
     .child(divider())
     .child(header("lid-header", "화면 닫힘 방지"))
+    .child(caption("lid-note", LID_NOTE))
     .child(row("lid", "화면 닫아도 잠들지 않음", () => sendRequest({ action: "lid", on: !lidOn }))
       .child(lidOn ? check() : div().text_size(11).text_color(t.muted).child(p.lidMark ?? "꺼짐")))
-    .child(caption("lid-note", LID_NOTE))
     .child(row("register", p.registered ? "암호 등록 해제" : "암호 등록", () => sendRequest({ action: p.registered ? "unregister" : "register" })))
     .child(divider())
     .child(row("display-off", "지금 화면 끄기", () => sendRequest({ action: "displayOff" })))

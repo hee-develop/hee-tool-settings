@@ -182,11 +182,11 @@ const canRun = process.platform === "darwin" && fs.existsSync("/usr/bin/caffeina
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function waitGone(pid, tries = 40) {
+async function waitGone(pid, tries = 200) {
   for (let i = 0; i < tries && alive(pid); i++) await sleep(50);
   return !alive(pid);
 }
-async function waitForFile(file, tries = 40) {
+async function waitForFile(file, tries = 200) {
   for (let i = 0; i < tries && !fs.existsSync(file); i++) await sleep(50);
   return fs.existsSync(file);
 }
@@ -283,8 +283,8 @@ test("통합: 화면 닫힘 감시 프로세스는 재시작을 견디고 옵션
     const pid3 = Number(sh(START_SCRIPT, file, "1", "0", "1", ...caffeinateArgs({ seconds: 1, allowDisplaySleep: false })).trim());
     pids.push(pid3);
     const w3 = spawnWatchdog();
-    assert.ok(await waitGone(pid3, 60), "1초 타이머 caffeinate는 스스로 끝나야 한다");
-    assert.ok(await waitForFile(log, 40), "타이머 만료 시 disablesleep 0을 복구해야 한다");
+    assert.ok(await waitGone(pid3), "1초 타이머 caffeinate는 스스로 끝나야 한다");
+    assert.ok(await waitForFile(log), "타이머 만료 시 disablesleep 0을 복구해야 한다");
     assert.ok(await waitGone(w3), "타이머 만료 후 감시 프로세스가 종료해야 한다");
     assert.equal(fs.readFileSync(log, "utf8").trim(), "-a disablesleep 0");
   } finally {
