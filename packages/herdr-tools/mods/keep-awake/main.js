@@ -17,6 +17,11 @@ import {
   EXIT_LOW_BATTERY,
   LID_BATTERY_MIN,
   parseRegistered,
+  parseLockOnLid,
+  parseDuration,
+  SET_DURATION_SCRIPT,
+  SET_LOCK_ON_LID_SCRIPT,
+  ENSURE_LOCK_WATCH_SCRIPT,
   caffeinateArgs,
   parseStatus,
   statusLabel,
@@ -45,6 +50,8 @@ export default class KeepAwake extends View {
     }
     this.state = null;
     this.registered = false;
+    this.lockOnLid = false;
+    this.duration = 0;
     this.busy = false;
     this.reqNonce = null;
     // herdr-app check는 init을 실제로 실행하므로 외부 프로세스를 띄우지 않는다.
@@ -118,6 +125,10 @@ export default class KeepAwake extends View {
         const r = await exec("/bin/sh", ["-c", STATUS_SCRIPT, "keep-awake", this.stateFile], { timeout: SHORT_TIMEOUT });
         this.state = parseStatus(r.stdout, Date.now() / 1000);
         this.registered = parseRegistered(r.stdout);
+        this.lockOnLid = parseLockOnLid(r.stdout);
+        this.duration = parseDuration(r.stdout);
+        // Herdr를 다시 시작했거나 감시 프로세스가 죽었으면 다시 띄운다.
+        if (this.lockOnLid) await this.execScript(ENSURE_LOCK_WATCH_SCRIPT);
       } catch (_e) {
         this.state = null;
       }
@@ -141,6 +152,8 @@ export default class KeepAwake extends View {
     const lid = keepLid ?? true;
     this.runTask(cx, async () => {
       const args = [String(seconds), allowDisplaySleep ? "1" : "0", lid ? "1" : "0", ...caffeinateArgs({ seconds, allowDisplaySleep })];
+      // 디스플레이 옵션 변경은 남은 시간으로 다시 시작하는 것이라 고른 시간으로 기억하지 않는다.
+      if (keepLid === undefined) await this.execScript(SET_DURATION_SCRIPT, [String(seconds)]);
       await this.execScript(START_SCRIPT, args);
       if (keepLid === undefined) await this.enableLid();
     });
@@ -154,6 +167,14 @@ export default class KeepAwake extends View {
     });
   }
 
+  // 켜고 끈 뒤 runTask의 refresh가 감시 프로세스를 띄운다.
+  setLockOnLid(on, cx) {
+    this.runTask(cx, async () => {
+      const ok = await this.execScript(SET_LOCK_ON_LID_SCRIPT, [on ? "1" : "0"]);
+      if (!ok) this.warn(on ? "이 macOS에서는 화면을 잠글 수 없어 켜지 못했습니다" : "화면 닫으면 잠금을 끄지 못했습니다");
+    });
+  }
+
   openMenu(prefDisplay) {
     const active = !!this.state;
     openOverlay({
@@ -162,7 +183,7 @@ export default class KeepAwake extends View {
       at: "pointer",
       width: MENU.width,
       height: menuHeight(active),
-      props: { menu: true, active, status: menuStatus(this.state), allowDisplaySleep: prefDisplay, registered: this.registered },
+      props: { menu: true, active, status: menuStatus(this.state), allowDisplaySleep: prefDisplay, duration: this.duration, lockOnLid: this.lockOnLid, registered: this.registered },
     });
   }
 
@@ -173,6 +194,8 @@ export default class KeepAwake extends View {
     else if (req.action === "display") {
       setShared(PREF_DISPLAY, !!req.allow);
       if (this.state?.pid != null) this.start(restartSeconds(this.state), !!req.allow, cx, this.state.sleepDisabled || this.state.lidPaused);
+    } else if (req.action === "lockOnLid") {
+      this.setLockOnLid(!!req.on, cx);
     } else if (req.action === "register") {
       this.register(cx);
     } else if (req.action === "unregister") {
@@ -197,7 +220,7 @@ export default class KeepAwake extends View {
         .tooltip(label).accessibility_label(label)
         // 바 블록이 window_drag 영역이라 눌러도 창 드래그가 시작되지 않게 한다.
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { if (this.state) this.stop(cx); else this.start(0, prefDisplay, cx); })
+        .on_click((_e, cx) => { if (this.state) this.stop(cx); else this.start(this.duration, prefDisplay, cx); })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.openMenu(prefDisplay); })
         .child(svg(s ? "mods/keep-awake/cup-on.svg" : "mods/keep-awake/cup.svg").size(14).text_color(s ? COFFEE : t.dim)));
   }

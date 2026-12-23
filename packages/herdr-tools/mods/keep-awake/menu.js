@@ -1,5 +1,5 @@
-// keep-awake 우클릭 팝업 화면: 현재 상태, 머리말, 시간 선택지, "지금 화면 끄기", "디스플레이 꺼짐 방지", 암호 등록/해제, "잠자기 방지 끄기", 부가 설명.
-// props { menu: true, active, status(menuStatus 결과), allowDisplaySleep, registered }.
+// keep-awake 우클릭 팝업 화면: 현재 상태, 머리말, 시간 선택지, "화면 닫으면 잠금", "지금 화면 끄기", "디스플레이 꺼짐 방지", 암호 등록/해제, "잠자기 방지 끄기", 부가 설명.
+// props { menu: true, active, status(menuStatus 결과), duration(마지막에 고른 초), allowDisplaySleep, lockOnLid, registered }.
 // 여기서는 아무것도 실행하지 않는다: 항목을 고르면 shared("keep-awake.request", { nonce, ... })를 쓰고, 바 인스턴스가 처리한다.
 
 import { div } from "gpui-kit";
@@ -39,7 +39,11 @@ export function renderMenu(handle) {
     .child(h_flex().id("status-lid").h(MENU.status).px(8).pl(20).items_center().text_size(10.5).text_color(t.muted).child(status.lines[1]))
     .child(divider())
     .child(h_flex().id("header").h(MENU.header).px(8).items_center().text_size(11).text_color(t.dim).truncate().child("잠자기 방지 시간"))
-    .children(DURATIONS.map((d, i) => row(`d${i}`, d.label, () => sendRequest({ action: "start", seconds: d.seconds }))))
+    .children(DURATIONS.map((d, i) => row(`d${i}`, d.label, () => sendRequest({ action: "start", seconds: d.seconds }))
+      .when(d.seconds === p.duration, (e) => e.child(div().text_color(t.accent).child("✓")))))
+    .child(divider())
+    .child(row("lock-on-lid", "화면 닫으면 잠금", () => sendRequest({ action: "lockOnLid", on: !p.lockOnLid }))
+      .when(!!p.lockOnLid, (e) => e.child(div().text_color(t.accent).child("✓"))))
     .child(divider())
     .child(row("display-off", "지금 화면 끄기", () => sendRequest({ action: "displayOff" })))
     // 표시는 "방지"이고 저장값은 "허용"이라 ✓는 허용이 아닐 때 붙는다.

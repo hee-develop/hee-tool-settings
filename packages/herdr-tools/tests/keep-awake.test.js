@@ -25,6 +25,11 @@ import {
   STATUS_SCRIPT,
   buildStatusScript,
   parseRegistered,
+  parseLockOnLid,
+  parseDuration,
+  SET_DURATION_SCRIPT,
+  buildEnsureLockWatchScript,
+  buildSetLockOnLidScript,
   buildRegisterCommand,
   buildUnregisterCommand,
   buildUnregisterScript,
@@ -161,10 +166,10 @@ test("menuHeight: 켜져 있으면 구분선과 \"잠자기 방지 끄기\" 한 
   assert.equal(menuHeight(true) - menuHeight(false), MENU.divider + MENU.item);
 });
 
-test("menuHeight: 꺼져 있을 때는 \"지금 화면 끄기\", 옵션, 등록 세 줄과 부가 설명 두 줄", () => {
+test("menuHeight: 꺼져 있을 때는 잠금 한 줄, \"지금 화면 끄기\"·옵션·등록 세 줄과 부가 설명 두 줄", () => {
   assert.equal(MENU_NOTES.length, 2);
   assert.ok(MENU_NOTES[1].includes(`${LID_BATTERY_MIN}%`));
-  assert.equal(menuHeight(false), MENU.pad * 2 + MENU.status * 2 + MENU.divider + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * 3 + MENU.notesTop + MENU.caption * 2 + MENU.notesGap);
+  assert.equal(menuHeight(false), MENU.pad * 2 + MENU.status * 2 + MENU.divider + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item + MENU.divider + MENU.item * 3 + MENU.notesTop + MENU.caption * 2 + MENU.notesGap);
 });
 
 test("DISPLAY_SLEEP_NOW: pmset displaysleepnow", () => {
@@ -495,4 +500,69 @@ test("감시 프로세스: 옛 .lid가 늦게 갱신돼도 교체로 오판하�
     for (const pid of pids) { try { process.kill(pid); } catch { /* 이미 종료 */ } }
     fs.rmSync(env.dir, { recursive: true, force: true });
   }
+});
+
+test("화면 닫으면 잠금: 설정은 파일로 저장되고, 잠금 함수를 쓸 수 없으면 켜지지 않는다", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keep-awake-lock-"));
+  try {
+    const file = path.join(dir, "state", "keep-awake");
+    const status = () => parseLockOnLid(sh(STATUS_SCRIPT, file));
+    assert.equal(status(), false);
+    assert.throws(() => sh(buildSetLockOnLidScript({ checkCmd: "false" }), file, "1"));
+    assert.equal(status(), false);
+    sh(buildSetLockOnLidScript({ checkCmd: "true" }), file, "1");
+    assert.equal(status(), true);
+    sh(buildSetLockOnLidScript({ checkCmd: "false" }), file, "0");
+    assert.equal(status(), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("화면 닫으면 잠금: 닫힐 때마다 한 번만 잠그고, 이미 닫힌 채 시작하면 잠그지 않으며, 끄면 종료한다", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keep-awake-lock-"));
+  const file = path.join(dir, "keep-awake"), lid = path.join(dir, "closed"), log = path.join(dir, "log");
+  const ensure = buildEnsureLockWatchScript({ lidClosedCmd: `[ -e ${shellQuote(lid)} ]`, lockCmd: `{ echo lock >> ${shellQuote(log)}; }`, interval: 0.05 });
+  const locks = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n").length : 0);
+  const pause = () => new Promise((r) => setTimeout(r, 500));
+  const pid = () => Number(fs.readFileSync(`${file}.lock-watch`, "utf8"));
+  let w;
+  try {
+    sh(ensure, file);
+    assert.equal(fs.existsSync(`${file}.lock-watch`), false, "꺼져 있으면 띄우지 않는다");
+    fs.writeFileSync(`${file}.lock-on-lid`, "");
+    fs.writeFileSync(lid, "");
+    sh(ensure, file);
+    w = pid();
+    await pause();
+    assert.equal(locks(), 0, "닫힌 채 시작");
+    sh(ensure, file);
+    assert.equal(pid(), w, "살아 있으면 다시 띄우지 않는다");
+    fs.rmSync(lid); await pause();
+    fs.writeFileSync(lid, ""); await pause();
+    assert.equal(locks(), 1);
+    fs.rmSync(lid); await pause();
+    fs.writeFileSync(lid, ""); await pause();
+    assert.equal(locks(), 2);
+    fs.rmSync(`${file}.lock-on-lid`);
+    assert.ok(await waitGone(w), "끄면 종료");
+  } finally {
+    fs.rmSync(`${file}.lock-on-lid`, { force: true });
+    if (w) await waitGone(w);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("마지막에 고른 시간: 파일로 기억하고, 없거나 선택지에 없는 값이면 무기한", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "keep-awake-duration-"));
+  try {
+    const file = path.join(dir, "state", "keep-awake");
+    const saved = () => parseDuration(sh(STATUS_SCRIPT, file));
+    assert.equal(saved(), 0);
+    for (const { seconds } of DURATIONS) {
+      sh(SET_DURATION_SCRIPT, file, String(seconds));
+      assert.equal(saved(), seconds);
+    }
+    sh(SET_DURATION_SCRIPT, file, "77");
+    assert.equal(saved(), 0);
+    assert.equal(parseDuration(undefined), 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

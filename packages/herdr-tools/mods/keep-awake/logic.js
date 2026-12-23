@@ -116,6 +116,13 @@ paused=0; if low_battery; then paused=1; fi
 ${PMSET} -a disablesleep $((1 - paused)) || exit 1; /bin/sh -c ${shellQuote(ROOT_LID_WATCHDOG)} keep-awake-lid ${shellQuote(stateFile)} "$paused" </dev/null >/dev/null 2>&1 & echo $!`;
 }
 
+// 부모 프로세스를 거슬러 올라가 찾은 Herdr 앱의 pid를 owner에 둔다(못 찾으면 1 이하 또는 빈 값).
+const FIND_OWNER = `owner=$PPID
+while [ "\${owner:-1}" -gt 1 ]; do
+  case "$(/bin/ps -o comm= -p "$owner" 2>/dev/null)" in */Herdr|Herdr) break ;; esac
+  owner=$(/bin/ps -o ppid= -p "$owner" 2>/dev/null | tr -d ' ')
+done`;
+
 // sh -c START keep-awake <상태 파일> <초> <디스플레이 허용 0|1> <화면 닫힘 방지 0|1> <caffeinate 플래그...>
 // 새 caffeinate를 먼저 띄우고 상태 파일을 원자적으로 교체한 뒤 이전 caffeinate를 끈다(재시작 중 감시 프로세스 오판 방지).
 // 부모 프로세스를 거슬러 올라가 Herdr 앱을 찾으면 -w로 묶어 Herdr가 끝날 때 함께 끝나게 한다(못 찾으면 -t 또는 직접 끄기까지 유지).
@@ -123,11 +130,7 @@ export const START_SCRIPT = `f=$1; secs=$2; allow=$3; lid=$4; shift 4
 mkdir -p "$(dirname "$f")"
 old=""
 if [ -f "$f" ]; then old=$(cut -d' ' -f1 "$f"); fi
-owner=$PPID
-while [ "\${owner:-1}" -gt 1 ]; do
-  case "$(/bin/ps -o comm= -p "$owner" 2>/dev/null)" in */Herdr|Herdr) break ;; esac
-  owner=$(/bin/ps -o ppid= -p "$owner" 2>/dev/null | tr -d ' ')
-done
+${FIND_OWNER}
 if [ "\${owner:-1}" -gt 1 ]; then set -- "$@" -w "$owner"; else owner=0; fi
 /usr/bin/caffeinate "$@" </dev/null >/dev/null 2>&1 &
 pid=$!
@@ -261,12 +264,67 @@ fi
 rm -f "$f"
 ${DISABLE_LID_BODY}`;
 
+// "화면 닫으면 잠금". 상태 파일 옆의 `.lock-on-lid` 파일이 있으면 켜짐(기본은 꺼짐), `.lock-watch`는 감시 프로세스 pid.
+// 잠금 함수는 비공개 프레임워크(login.framework)에 있어 macOS 업데이트로 없어질 수 있다. 없으면 bindFunction이 오류를 내므로 켤 때 먼저 확인한다.
+// macOS의 "화면 잠금" 설정이 꺼져 있어도 바로 잠그며, 관리자 권한이나 손쉬운 사용 권한이 필요 없다.
+const lockJxa = (call) => `ObjC.import("Foundation"); $.NSBundle.bundleWithPath("/System/Library/PrivateFrameworks/login.framework").load; ObjC.bindFunction("SACLockScreenImmediate", ["int", []]); ${call}`;
+const LOCK_CHECK = `${OSASCRIPT} -l JavaScript -e ${shellQuote(lockJxa('"ok"'))}`;
+const LOCK_NOW = `${OSASCRIPT} -l JavaScript -e ${shellQuote(lockJxa("$.SACLockScreenImmediate()"))}`;
+const LID_CLOSED = `/usr/sbin/ioreg -r -k AppleClamshellState -d 1 2>/dev/null | grep -q '"AppleClamshellState" = Yes'`;
+
+// 화면이 열림에서 닫힘으로 바뀔 때 한 번 잠근다. 이미 닫힌 채 시작하면(외장 모니터 사용) 잠그지 않는다.
+// 설정이 꺼지거나, 다른 감시 프로세스로 교체되거나, 묶인 Herdr가 끝나면 종료한다. 인자: <상태 파일> <Herdr pid>.
+export function buildLockWatchScript({ lidClosedCmd = LID_CLOSED, lockCmd = LOCK_NOW, interval = 2 } = {}) {
+  return `f=$1; owner=$2; pf="$f.lock-watch"
+closed() { ${lidClosedCmd}; }
+was=0; if closed; then was=1; fi
+while :; do
+  sleep ${interval}
+  [ -e "$f.lock-on-lid" ] || exit 0
+  [ "$(cat "$pf" 2>/dev/null)" = "$$" ] || exit 0
+  if [ "$owner" -gt 1 ] && ! kill -0 "$owner" 2>/dev/null; then exit 0; fi
+  if closed; then
+    if [ "$was" = 0 ] && ${lockCmd} >/dev/null 2>&1; then was=1; fi
+  else
+    was=0
+  fi
+done`;
+}
+
+// sh -c ENSURE_LOCK_WATCH keep-awake <상태 파일>: 설정이 켜져 있는데 감시 프로세스가 없으면 Herdr에 묶어 띄운다.
+export function buildEnsureLockWatchScript(options) {
+  return `f=$1; pf="$f.lock-watch"
+[ -e "$f.lock-on-lid" ] || exit 0
+case "$(/bin/ps -o args= -p "$(cat "$pf" 2>/dev/null)" 2>/dev/null)" in *keep-awake-lock*) exit 0 ;; esac
+${FIND_OWNER}
+[ "\${owner:-1}" -gt 1 ] || owner=0
+/bin/sh -c ${shellQuote(buildLockWatchScript(options))} keep-awake-lock "$f" "$owner" </dev/null >/dev/null 2>&1 &
+printf '%s\\n' "$!" > "$pf.tmp.$$" && mv "$pf.tmp.$$" "$pf"`;
+}
+export const ENSURE_LOCK_WATCH_SCRIPT = buildEnsureLockWatchScript();
+
+// sh -c SET_LOCK_ON_LID keep-awake <상태 파일> <0|1>: 설정을 바꾼다. 잠금 함수를 쓸 수 없으면 켜지 않고 실패한다.
+// 끄면 감시 프로세스는 다음 확인 때 스스로 끝난다.
+export function buildSetLockOnLidScript({ checkCmd = LOCK_CHECK } = {}) {
+  return `f=$1
+if [ "$2" = 0 ]; then rm -f "$f.lock-on-lid"; exit; fi
+${checkCmd} >/dev/null 2>&1 || exit 1
+mkdir -p "$(dirname "$f")" && : > "$f.lock-on-lid"`;
+}
+export const SET_LOCK_ON_LID_SCRIPT = buildSetLockOnLidScript();
+
+// sh -c SET_DURATION keep-awake <상태 파일> <초>: 마지막에 고른 시간을 상태 파일 옆의 `.duration`에 기억한다.
+export const SET_DURATION_SCRIPT = `f=$1
+mkdir -p "$(dirname "$f")" && printf '%s\\n' "$2" > "$f.duration.tmp" && mv "$f.duration.tmp" "$f.duration"`;
+
 // sh -c STATUS keep-awake <상태 파일>:
 // 1줄: 상태 파일 내용(없으면 빈 줄)
 // 2줄: 상태 파일 pid의 현재 프로세스 이름(없으면 빈 줄)
 // 3줄: pmset -g 기준 SleepDisabled 상태(1 또는 0)
 // 4줄: "암호 없이 쓰기" 등록 파일 존재 여부(1 또는 0)
 // 5줄: 화면 닫힘 감시 프로세스가 살아 있는지(1 또는 0)
+// 6줄: "화면 닫으면 잠금" 설정(1 또는 0)
+// 7줄: 마지막에 고른 시간(초, 없으면 빈 줄)
 export function buildStatusScript({ sudoersFile = SUDOERS_FILE } = {}) {
   return `f=$1
 line=""
@@ -288,13 +346,26 @@ watching=0
 if [ -f "$f.lid" ]; then
   case "$(/bin/ps -o args= -p "$(cat "$f.lid" 2>/dev/null)" 2>/dev/null)" in *keep-awake-lid*) watching=1 ;; esac
 fi
-printf '%s\\n%s\\n%s\\n%s\\n%s\\n' "$line" "$comm" "$sleep_disabled" "$registered" "$watching"`;
+lock=0
+if [ -e "$f.lock-on-lid" ]; then lock=1; fi
+printf '%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n%s\\n' "$line" "$comm" "$sleep_disabled" "$registered" "$watching" "$lock" "$(cat "$f.duration" 2>/dev/null)"`;
 }
 export const STATUS_SCRIPT = buildStatusScript();
 
 // STATUS 출력의 등록 여부. 상태가 null(잠자기 방지 꺼짐)이어도 메뉴에 필요해 parseStatus와 따로 읽는다.
 export function parseRegistered(out) {
   return String(out ?? "").split("\n")[3]?.trim() === "1";
+}
+
+// STATUS 출력의 "화면 닫으면 잠금" 설정. 잠자기 방지와 별개라 따로 읽는다.
+export function parseLockOnLid(out) {
+  return String(out ?? "").split("\n")[5]?.trim() === "1";
+}
+
+// STATUS 출력의 마지막에 고른 시간(초). 없거나 선택지에 없는 값이면 무기한(0).
+export function parseDuration(out) {
+  const raw = String(out ?? "").split("\n")[6]?.trim();
+  return DURATIONS.find((d) => String(d.seconds) === raw)?.seconds ?? 0;
 }
 
 // STATUS 출력 파서.
@@ -365,8 +436,8 @@ export const DISPLAY_SLEEP_NOW = ["/usr/bin/pmset", ["displaysleepnow"]];
 // 메뉴 맨 아래의 부가 설명(클릭할 수 없음).
 export const MENU_NOTES = ["이 기능을 켜면, 노트북 화면을 닫아도 잠들지 않습니다.", `배터리 ${LID_BATTERY_MIN}% 이하면 해제되고, 충전하면 다시 켜집니다.`];
 
-// 메뉴 팝업 크기(px): 바깥 여백 + 현재 상태 두 줄 + 구분선 + 머리말 + 시간 선택지 + 구분선 + "지금 화면 끄기" + 디스플레이 옵션 + 암호 등록/해제 (+ 켜져 있으면 구분선 + "잠자기 방지 끄기") + 부가 설명(위 여백 notesTop, 줄 간격 notesGap).
+// 메뉴 팝업 크기(px): 바깥 여백 + 현재 상태 두 줄 + 구분선 + 머리말 + 시간 선택지 + 구분선 + "화면 닫으면 잠금" + 구분선 + "지금 화면 끄기" + 디스플레이 옵션 + 암호 등록/해제 (+ 켜져 있으면 구분선 + "잠자기 방지 끄기") + 부가 설명(위 여백 notesTop, 줄 간격 notesGap).
 export const MENU = { width: 264, pad: 6, status: 20, header: 22, item: 26, caption: 16, divider: 9, notesTop: 8, notesGap: 4 };
 export function menuHeight(active) {
-  return MENU.pad * 2 + MENU.status * 2 + MENU.divider + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * 3 + (active ? MENU.divider + MENU.item : 0) + MENU.notesTop + MENU.caption * MENU_NOTES.length + MENU.notesGap * (MENU_NOTES.length - 1);
+  return MENU.pad * 2 + MENU.status * 2 + MENU.divider + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item + MENU.divider + MENU.item * 3 + (active ? MENU.divider + MENU.item : 0) + MENU.notesTop + MENU.caption * MENU_NOTES.length + MENU.notesGap * (MENU_NOTES.length - 1);
 }
