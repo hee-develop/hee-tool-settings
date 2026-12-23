@@ -387,14 +387,14 @@ export function restartSeconds(state) {
 // "지금 화면 끄기": 잠자기 방지 상태와 상관없이 디스플레이만 바로 재운다(관리자 권한 불필요).
 export const DISPLAY_SLEEP_NOW = ["/usr/bin/pmset", ["displaysleepnow"]];
 
-// 메뉴의 화면 닫힘 묶음에 넣는 배터리 안내와 맨 아래의 부가 설명(클릭할 수 없음).
+// 메뉴의 화면 닫힘 묶음에 넣는 배터리 안내와 맨 위 켜짐/꺼짐 아래의 설명(클릭할 수 없음).
 export const LID_NOTE = `배터리 ${LID_BATTERY_MIN}% 이하면 해제되고, 충전하면 다시 켜집니다.`;
 export const MENU_NOTE = "이 기능을 켜면, 노트북 화면을 닫아도 잠들지 않습니다.";
 
-// 메뉴 팝업 크기(px): 바깥 여백 + 켜짐/꺼짐 한 줄 + 구분선 + 머리말 + 시간 선택지 + 구분선 + 화면 닫힘 머리말 + "화면 닫아도 잠들지 않음" + 배터리 안내 + 암호 등록/해제 + 구분선 + "지금 화면 끄기" + 디스플레이 옵션 (+ 켜져 있으면 구분선 + "잠자기 방지 끄기") + 부가 설명(위 여백 notesTop).
-export const MENU = { width: 264, pad: 6, status: 24, header: 22, item: 26, caption: 16, divider: 9, notesTop: 8 };
+// 메뉴 팝업 크기(px): 바깥 여백 + 켜짐/꺼짐과 설명 + 구분선 + 머리말 + 시간 선택지 + 구분선 + 화면 닫힘 머리말 + "화면 닫아도 잠들지 않음" + 배터리 안내 + 암호 등록/해제 + 구분선 + "지금 화면 끄기" + 디스플레이 옵션 (+ 켜져 있으면 구분선 + "잠자기 방지 끄기").
+export const MENU = { width: 264, pad: 6, status: 24, header: 22, item: 26, caption: 16, divider: 9 };
 export function menuHeight(active) {
-  return MENU.pad * 2 + MENU.status + MENU.divider + MENU.header + MENU.item * DURATIONS.length
+  return MENU.pad * 2 + MENU.status + MENU.caption + MENU.divider + MENU.header + MENU.item * DURATIONS.length
     + MENU.divider + MENU.header + MENU.item * 2 + MENU.caption
-    + MENU.divider + MENU.item * 2 + (active ? MENU.divider + MENU.item : 0) + MENU.notesTop + MENU.caption;
+    + MENU.divider + MENU.item * 2 + (active ? MENU.divider + MENU.item : 0);
 }

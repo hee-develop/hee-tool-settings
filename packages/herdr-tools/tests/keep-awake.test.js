@@ -170,8 +170,8 @@ test("menuHeight: 켜져 있으면 구분선과 \"잠자기 방지 끄기\" 한 
 
 test("menuHeight: 꺼져 있을 때의 높이와 배터리 안내 문구", () => {
   assert.ok(LID_NOTE.includes(`${LID_BATTERY_MIN}%`));
-  const { pad, status, divider, header, item, caption, notesTop } = MENU;
-  assert.equal(menuHeight(false), pad * 2 + status + divider * 3 + header * 2 + item * (DURATIONS.length + 4) + caption * 2 + notesTop);
+  const { pad, status, divider, header, item, caption } = MENU;
+  assert.equal(menuHeight(false), pad * 2 + status + divider * 3 + header * 2 + item * (DURATIONS.length + 4) + caption * 2);
 });
 
 test("DISPLAY_SLEEP_NOW: pmset displaysleepnow", () => {
