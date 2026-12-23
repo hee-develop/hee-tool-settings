@@ -157,11 +157,11 @@ test("restartSeconds: 남은 시간을 잇고 무기한은 0", () => {
   assert.equal(restartSeconds({ left: 0.2 }), 1);
 });
 
-test("menuHeight: 켜져 있으면 \"잠자기 방지 끄기\" 한 줄만큼 높다", () => {
-  assert.equal(menuHeight(true) - menuHeight(false), MENU.item);
+test("menuHeight: 켜져 있으면 구분선과 \"잠자기 방지 끄기\" 한 줄만큼 높다", () => {
+  assert.equal(menuHeight(true) - menuHeight(false), MENU.divider + MENU.item);
 });
 
-test("menuHeight: 꺼져 있을 때는 옵션, 등록, \"지금 화면 끄기\" 세 줄과 부가 설명 두 줄", () => {
+test("menuHeight: 꺼져 있을 때는 \"지금 화면 끄기\", 옵션, 등록 세 줄과 부가 설명 두 줄", () => {
   assert.equal(MENU_NOTES.length, 2);
   assert.ok(MENU_NOTES[1].includes(`${LID_BATTERY_MIN}%`));
   assert.equal(menuHeight(false), MENU.pad * 2 + MENU.status * 2 + MENU.divider + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * 3 + MENU.notesTop + MENU.caption * 2 + MENU.notesGap);

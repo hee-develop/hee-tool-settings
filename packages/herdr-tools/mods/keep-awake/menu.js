@@ -1,4 +1,4 @@
-// keep-awake 우클릭 팝업 화면: 현재 상태, 머리말, 시간 선택지, "디스플레이 꺼짐 방지", 암호 등록/해제, "지금 화면 끄기", "잠자기 방지 끄기", 부가 설명.
+// keep-awake 우클릭 팝업 화면: 현재 상태, 머리말, 시간 선택지, "지금 화면 끄기", "디스플레이 꺼짐 방지", 암호 등록/해제, "잠자기 방지 끄기", 부가 설명.
 // props { menu: true, active, status(menuStatus 결과), allowDisplaySleep, registered }.
 // 여기서는 아무것도 실행하지 않는다: 항목을 고르면 shared("keep-awake.request", { nonce, ... })를 쓰고, 바 인스턴스가 처리한다.
 
@@ -41,12 +41,12 @@ export function renderMenu(handle) {
     .child(h_flex().id("header").h(MENU.header).px(8).items_center().text_size(11).text_color(t.dim).truncate().child("잠자기 방지 시간"))
     .children(DURATIONS.map((d, i) => row(`d${i}`, d.label, () => sendRequest({ action: "start", seconds: d.seconds }))))
     .child(divider())
+    .child(row("display-off", "지금 화면 끄기", () => sendRequest({ action: "displayOff" })))
     // 표시는 "방지"이고 저장값은 "허용"이라 ✓는 허용이 아닐 때 붙는다.
     .child(row("display", "디스플레이 꺼짐 방지", () => sendRequest({ action: "display", allow: !p.allowDisplaySleep }))
       .when(!p.allowDisplaySleep, (e) => e.child(div().text_color(t.accent).child("✓"))))
     .child(row("register", p.registered ? "암호 등록 해제" : "암호 등록", () => sendRequest({ action: p.registered ? "unregister" : "register" })))
-    .child(row("display-off", "지금 화면 끄기", () => sendRequest({ action: "displayOff" })))
-    .when(!!p.active, (e) => e.child(row("stop", "잠자기 방지 끄기", () => sendRequest({ action: "stop" }))))
+    .when(!!p.active, (e) => e.child(divider()).child(row("stop", "잠자기 방지 끄기", () => sendRequest({ action: "stop" }))))
     .child(v_flex().id("notes").pt(MENU.notesTop).gap(MENU.notesGap)
       .children(MENU_NOTES.map((note, i) => h_flex().id(`note${i}`).h(MENU.caption).px(8).items_center().text_size(10.5).text_color(t.dim).child(note))));
 }

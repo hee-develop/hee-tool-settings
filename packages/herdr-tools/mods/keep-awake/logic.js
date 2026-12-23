@@ -365,8 +365,8 @@ export const DISPLAY_SLEEP_NOW = ["/usr/bin/pmset", ["displaysleepnow"]];
 // 메뉴 맨 아래의 부가 설명(클릭할 수 없음).
 export const MENU_NOTES = ["이 기능을 켜면, 노트북 화면을 닫아도 잠들지 않습니다.", `배터리 ${LID_BATTERY_MIN}% 이하면 해제되고, 충전하면 다시 켜집니다.`];
 
-// 메뉴 팝업 크기(px): 바깥 여백 + 현재 상태 두 줄 + 구분선 + 머리말 + 시간 선택지 + 구분선 + 디스플레이 옵션 + 암호 등록/해제 + "지금 화면 끄기" (+ 켜져 있으면 "잠자기 방지 끄기") + 부가 설명(위 여백 notesTop, 줄 간격 notesGap).
+// 메뉴 팝업 크기(px): 바깥 여백 + 현재 상태 두 줄 + 구분선 + 머리말 + 시간 선택지 + 구분선 + "지금 화면 끄기" + 디스플레이 옵션 + 암호 등록/해제 (+ 켜져 있으면 구분선 + "잠자기 방지 끄기") + 부가 설명(위 여백 notesTop, 줄 간격 notesGap).
 export const MENU = { width: 264, pad: 6, status: 20, header: 22, item: 26, caption: 16, divider: 9, notesTop: 8, notesGap: 4 };
 export function menuHeight(active) {
-  return MENU.pad * 2 + MENU.status * 2 + MENU.divider + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * (active ? 4 : 3) + MENU.notesTop + MENU.caption * MENU_NOTES.length + MENU.notesGap * (MENU_NOTES.length - 1);
+  return MENU.pad * 2 + MENU.status * 2 + MENU.divider + MENU.header + MENU.item * DURATIONS.length + MENU.divider + MENU.item * 3 + (active ? MENU.divider + MENU.item : 0) + MENU.notesTop + MENU.caption * MENU_NOTES.length + MENU.notesGap * (MENU_NOTES.length - 1);
 }
