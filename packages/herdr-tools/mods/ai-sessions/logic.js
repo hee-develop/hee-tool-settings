@@ -356,7 +356,17 @@ export function isHeadlessArgs(tool, args) {
   return false;
 }
 
-// RUNNING_SCRIPT 출력 -> { ppid: Map(pid -> ppid), procs: [{ tool, pid, id }] }.
+// ps lstart(LC_ALL=C TZ=UTC, 예: "Fri Dec  4 02:17:40 2026") -> epoch ms. 읽을 수 없으면 null.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export function parseLstart(s) {
+  const m = /^\s*\w{3}\s+(\w{3})\s+(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})\s+(\d{4})\s*$/.exec(String(s ?? ""));
+  const mon = m ? MONTHS.indexOf(m[1]) : -1;
+  if (mon < 0) return null;
+  return Date.UTC(toInt(m[6]), mon, toInt(m[2]), toInt(m[3]), toInt(m[4]), toInt(m[5]));
+}
+
+// RUNNING_SCRIPT 출력 -> { ppid: Map(pid -> ppid), procs: [{ tool, pid, id, started }] }.
+// started는 그 pid의 ps 시작 시각(epoch ms, 모르면 null)이고, Herdr 사용 기록을 세션에 옮길 때 쓴다(attributeUse).
 // Claude는 sessions/<pid>.json의 pid가 ps에 살아 있을 때만 포함한다(죽은 pid 파일이 남아 있음).
 // 그 pid의 ps 시작 시각이 json의 procStart와 다르면 PID가 재사용된 낡은 파일이라 뺀다(procStart가 없으면 비교 생략).
 // entrypoint가 sdk로 시작하는(`claude -p` 등) 비대화형 세션과, #args로 비대화형임이 확인된 agy·codex는 뺀다.
@@ -370,7 +380,7 @@ export function parseRunning(out) {
     const k = `${tool}:${id}:${pid}`;
     if (!pid || !id || seen.has(k)) return;
     seen.add(k);
-    procs.push({ tool, pid, id });
+    procs.push({ tool, pid, id, started: parseLstart(lstart.get(pid)) });
   };
   const claude = [];
   const lsof = [];
@@ -447,8 +457,9 @@ export function mapRunning(terminals, procs, ppid) {
 // 목록 구성
 
 // 저장 항목 + 실행 중 매핑 + 터미널 -> 최근순 행. 저장 기록이 없는 실행 중 세션은 터미널 title·cwd로 최소 행을 만든다.
-// 행: { key, tool, id, title, cwd, mtime(ms), address|null, minimal }
-export function buildRows(items, running, terminals, nowMs) {
+// 행: { key, tool, id, title, cwd, mtime(ms), usedAt(ms)|null, at(ms), address|null, minimal }
+// usedAt은 Herdr에서 마지막으로 쓴 시각(lastUsed), at은 정렬·시간 표시·기간 필터의 기준으로 usedAt이 있으면 그것, 없으면 mtime이다.
+export function buildRows(items, running, terminals, nowMs, lastUsed = new Map()) {
   const rows = [];
   const known = new Set();
   for (const it of items) {
@@ -467,7 +478,60 @@ export function buildRows(items, running, terminals, nowMs) {
     const when = [t?.status_ms, t?.created_ms].find((v) => Number.isFinite(v) && v > 0) ?? nowMs;
     rows.push({ key, tool: key.slice(0, i), id: key.slice(i + 1), title: title || UNTITLED, cwd: cwd ? normPath(cwd) : null, mtime: when, address, minimal: true });
   }
-  return rows.sort((a, b) => b.mtime - a.mtime || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  for (const r of rows) {
+    const used = lastUsed.get(r.key);
+    r.usedAt = Number.isFinite(used) ? used : null;
+    r.at = r.usedAt ?? r.mtime;
+  }
+  return rows.sort((a, b) => b.at - a.at || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+// ---------------------------------------------------------------------------
+// Herdr에서 마지막으로 쓴 시각
+// Herdr는 "마지막으로 포커스한 시각"을 주지 않으므로 mod가 기록한다. 타이머가 포커스된 터미널 주소와 시각(focusAt)을 남기고,
+// 실행 중 스캔으로 그 터미널의 세션을 알게 되면 세션 키에 옮긴다(lastUsed). lastUsed는 shared에 저장되어 재시작·세션 종료 뒤에도 남는다.
+
+export const LAST_USED_KEY = "ai-sessions.lastUsed";
+// 이보다 오래된 기록은 버린다(목록이 읽는 범위와 같은 30일).
+export const LAST_USED_MAX_AGE_MS = DAYS * DAY_MS;
+
+// shared에서 읽은 값({ "<도구>:<id>": ms }) -> Map. 숫자가 아니거나 30일보다 오래된 것은 버린다.
+export function normalizeLastUsed(value, nowMs) {
+  const out = new Map();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [key, ms] of Object.entries(value)) {
+    if (typeof key === "string" && key.includes(":") && Number.isFinite(ms) && ms > 0 && ms >= nowMs - LAST_USED_MAX_AGE_MS) out.set(key, ms);
+  }
+  return out;
+}
+
+// 두 기록을 키마다 늦은 쪽으로 합친 shared 저장용 객체(30일보다 오래된 것은 버림). 같은 shared를 쓰는 다른 copy의 기록을 지우지 않으려고 합친다.
+export function mergeLastUsed(stored, mine, nowMs) {
+  const out = normalizeLastUsed(stored, nowMs);
+  for (const [key, ms] of mine) if (ms >= nowMs - LAST_USED_MAX_AGE_MS && !(out.get(key) >= ms)) out.set(key, ms);
+  return Object.fromEntries(out);
+}
+
+// 포커스 기록(focusAt: Map(address -> ms))을 세션 키로 옮긴다. running: mapRunning 결과, procs: parseRunning의 procs.
+// 그 터미널을 마지막으로 본 시각이 세션 프로세스의 시작 이후일 때만 옮긴다(같은 터미널에서 나중에 시작한 세션이 이전 시각을 물려받지 않게).
+// 시작 시각을 모르면 비교하지 않는다. 기존 값보다 늦을 때만 바꾸고, 바뀐 키 배열을 돌려준다(lastUsed를 직접 고친다).
+export function attributeUse(lastUsed, running, procs, focusAt) {
+  const started = new Map();
+  for (const p of procs ?? []) {
+    const key = `${p.tool}:${p.id}`;
+    if (!started.has(key)) started.set(key, Number.isFinite(p.started) ? p.started : null);
+  }
+  const changed = [];
+  for (const [key, address] of running) {
+    const at = focusAt.get(address);
+    if (!Number.isFinite(at)) continue;
+    const since = started.get(key);
+    if (since != null && at < since) continue;
+    if ((lastUsed.get(key) ?? 0) >= at) continue;
+    lastUsed.set(key, at);
+    changed.push(key);
+  }
+  return changed;
 }
 
 // 필터: 서비스(OR) AND 상태 AND 기간 AND 현재 space.
@@ -479,7 +543,7 @@ export const STATUS_OPTIONS = [
   { key: "ended", label: "종료됨" },
   { key: "all", label: "모두" },
 ];
-// 세션 활성화 기간: 행의 mtime이 now - ms 이후인 것만. ms가 null이면 기간으로 거르지 않는다.
+// 세션 활성화 기간: 행의 기준 시각(at: Herdr에서 마지막으로 쓴 시각, 없으면 mtime)이 now - ms 이후인 것만. ms가 null이면 기간으로 거르지 않는다.
 export const PERIOD_OPTIONS = [
   { key: "24h", label: "~24h", ms: 24 * 3600000 },
   { key: "72h", label: "~72h", ms: 72 * 3600000 },
@@ -537,7 +601,7 @@ export function applyFilters(rows, filters, { now, spaceOf, activeSpaceId }) {
   return rows.filter((r) =>
     (!f.tools.length || f.tools.includes(r.tool))
     && (f.status === "all" || (f.status === "running") === Boolean(r.address))
-    && (since == null || r.mtime >= now - since)
+    && (since == null || (r.at ?? r.mtime) >= now - since)
     && (!f.currentSpace || (activeSpaceId != null && spaceOf(r) === activeSpaceId)));
 }
 
@@ -546,6 +610,14 @@ export function fmtClock(ms, withSeconds = false) {
   const d = new Date(ms);
   const p = (n) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}${withSeconds ? `:${p(d.getSeconds())}` : ""}`;
+}
+
+// 툴팁용 시각: 오늘이면 "HH:MM", 아니면 "M월 D일 HH:MM"(로컬 시각).
+export function fmtWhen(ms, nowMs) {
+  const d = new Date(ms);
+  const n = new Date(nowMs);
+  const sameDay = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return sameDay ? fmtClock(ms) : `${d.getMonth() + 1}월 ${d.getDate()}일 ${fmtClock(ms)}`;
 }
 
 // 필터 팝업 메뉴 치수(px). 위에서부터 서비스, 활성화 상태, 세션 활성화 기간, 기타 네 섹션과 "필터 초기화"를 쌓는다.
