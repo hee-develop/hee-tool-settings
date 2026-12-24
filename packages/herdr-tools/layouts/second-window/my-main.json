@@ -237,6 +237,19 @@
           "window_drag": true
         },
         {
+          "id": "space-history",
+          "type": "block",
+          "content": {
+            "mod": "space-history"
+          },
+          "size": {
+            "px": 50
+          },
+          "min": 50,
+          "max": 50,
+          "window_drag": true
+        },
+        {
           "id": "keep-awake",
           "type": "block",
           "content": {
