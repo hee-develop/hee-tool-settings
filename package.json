@@ -10,6 +10,7 @@
     "test:herdr": "npm --workspace=packages/herdr-tools test",
     "test:agy": "npm --workspace=packages/agy-tools test",
     "test:claude": "npm --workspace=packages/claude-tools test",
+    "test:shell": "npm --workspace=packages/shell-tools test",
     "check": "npm --workspace=packages/herdr-tools run check",
     "scan": "sh dev/scan-private.sh",
     "status": "sh scripts/hee-tool-settings.sh status"

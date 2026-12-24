@@ -1,6 +1,6 @@
 # hee-tool-settings
 
-개인 개발 도구 설정·확장을 모아 관리하는 모노레포(`packages/claude-tools/`, `packages/herdr-tools/`, `packages/agy-tools/`)입니다. 구조와 설치 방법은 [README](README.md)와 각 패키지의 README를 봅니다.
+개인 개발 도구 설정·확장을 모아 관리하는 모노레포(`packages/claude-tools/`, `packages/herdr-tools/`, `packages/agy-tools/`, `packages/shell-tools/`)입니다. 구조와 설치 방법은 [README](README.md)와 각 패키지의 README를 봅니다.
 
 ## Herdr 작업 전
 
@@ -12,7 +12,7 @@
 
 ## 저장소와 설치본 동기화
 
-- 이 저장소는 설치본과 자동으로 동기화되지 않습니다. 루트 통합 스크립트 `sh scripts/hee-tool-settings.sh <status|install|capture>`(또는 `--package claude-tools`·`--package herdr-tools`·`--package agy-tools`)로 동기화하며, 대상 홈 루트는 각 패키지 변수(`HEE_CLAUDE_TOOLS_HOME`·`HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`)가 없을 때 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)을 씁니다.
+- 이 저장소는 설치본과 자동으로 동기화되지 않습니다. 루트 통합 스크립트 `sh scripts/hee-tool-settings.sh <status|install|capture>`(또는 `--package claude-tools`·`--package herdr-tools`·`--package agy-tools`·`--package shell-tools`)로 동기화하며, 대상 홈 루트는 각 패키지 변수(`HEE_CLAUDE_TOOLS_HOME`·`HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`·`HEE_SHELL_TOOLS_HOME`)가 없을 때 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)을 씁니다.
 - `claude-tools`(`packages/claude-tools/`): Claude Code는 `~/.claude/{statusline-command.sh,settings.json}`의 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
   - 저장소를 고친 뒤 반영하려면 `sh packages/claude-tools/scripts/claude-tools.sh install`(또는 `sh scripts/hee-tool-settings.sh install --package claude-tools`)을 실행합니다.
   - `herdr-tools`의 상태줄 패치도 같은 파일을 고칩니다. 캐시 기록 블록을 바꿀 때는 `patch-statusline.sh --check`가 저장소 사본에서 통과하는지 테스트로 확인합니다.
@@ -23,6 +23,9 @@
   - `install`은 저장소에 있는 mod만 복사하고, 저장소에 없는 mod를 설치본에서 지우지 않습니다. 저장소에서 mod를 지웠다면 설치본에서도 따로 지웁니다.
 - `agy-tools`(`packages/agy-tools/`): Antigravity CLI(`agy`)는 `~/.gemini/antigravity-cli/{statusline.sh,title.sh,settings.json}`의 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
   - 저장소를 고친 뒤 반영하려면 `sh packages/agy-tools/scripts/agy-tools.sh install`(일부만이면 `--only 이름`, 또는 `sh scripts/hee-tool-settings.sh install --package agy-tools`)을 실행합니다.
+- `shell-tools`(`packages/shell-tools/`): zsh는 `~/.zshrc`가 source하는 `~/.config/hee-tool-settings/aliases.zsh` 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
+  - 저장소를 고친 뒤 반영하려면 `sh packages/shell-tools/scripts/shell-tools.sh install`(또는 `sh scripts/hee-tool-settings.sh install --package shell-tools`)을 실행하고, `source ~/.zshrc` 하거나 새 터미널을 엽니다.
+  - `install`은 `~/.zshrc`에 source 줄을 등록하고, 저장소 alias 줄과 완전히 같은 줄만 제거합니다. `capture`는 `aliases.zsh`만 가져오고 `.zshrc`는 가져오지 않습니다.
 - 설치본을 직접 고친 내용은 저장소에 없습니다. `capture`(`sh scripts/hee-tool-settings.sh capture` 또는 각 패키지 스크립트의 `capture`)로 설치본을 저장소로 가져온 뒤 커밋합니다. `capture`는 저장소 파일을 덮어쓰므로, 커밋하지 않은 변경이 있으면 `--force` 없이는 멈춥니다.
 - 둘은 서로 다를 수 있습니다. 설치된 동작을 저장소 코드로 설명하거나 저장소를 고치기 전에 `status`(`sh scripts/hee-tool-settings.sh status`)로 차이를 확인합니다. 차이가 있으면 종료코드 1입니다.
 
