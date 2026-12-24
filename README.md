@@ -18,6 +18,10 @@
 <td><a href="packages/agy-tools/README.md"><code>packages/agy-tools</code></a></td>
 <td>Antigravity CLI(<code>agy</code>) 커스텀 상태줄(<code>statusline.sh</code>)과 탭 제목(<code>title.sh</code>) 스크립트 및 설정 관리</td>
 </tr>
+<tr>
+<td><a href="packages/shell-tools/README.md"><code>packages/shell-tools</code></a></td>
+<td>Claude Code·Antigravity CLI용 zsh alias와 <code>.zshrc</code> 등록 관리</td>
+</tr>
 </table>
 
 ## 빠른 시작 및 통합 관리
@@ -32,10 +36,10 @@ sh scripts/hee-tool-settings.sh install
 
 - 상태 확인: `sh scripts/hee-tool-settings.sh status`
 - 전체 설치: `sh scripts/hee-tool-settings.sh install`
-- 특정 패키지만 선택: `sh scripts/hee-tool-settings.sh status --package claude-tools`, `--package herdr-tools`, `--package agy-tools`
+- 특정 패키지만 선택: `sh scripts/hee-tool-settings.sh status --package claude-tools`, `--package herdr-tools`, `--package agy-tools`, `--package shell-tools`
 - 변경 미리 보기: `sh scripts/hee-tool-settings.sh install --dry-run`
 - 패키지 전용 옵션(`--only` 등)은 `--package`로 단일 패키지를 지정해 함께 넘깁니다.
-- 대상 홈 루트는 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)으로 바꿀 수 있으며, 각 패키지의 `HEE_CLAUDE_TOOLS_HOME`·`HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`이 우선합니다.
+- 대상 홈 루트는 `HEE_TOOL_SETTINGS_HOME`(기본 `$HOME`)으로 바꿀 수 있으며, 각 패키지의 `HEE_CLAUDE_TOOLS_HOME`·`HEE_HERDR_TOOLS_HOME`·`HEE_AGY_TOOLS_HOME`·`HEE_SHELL_TOOLS_HOME`이 우선합니다.
 
 ## 테스트 및 점검
 
@@ -44,6 +48,7 @@ npm test            # 루트 및 모든 패키지 테스트 실행
 npm run test:herdr  # packages/herdr-tools 테스트
 npm run test:agy    # packages/agy-tools 테스트
 npm run test:claude # packages/claude-tools 테스트
+npm run test:shell  # packages/shell-tools 테스트
 npm run check       # herdr-tools 전체 검증
 npm run scan        # 공개 전 개인정보 패턴 점검
 ```

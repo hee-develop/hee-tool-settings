@@ -19,6 +19,7 @@ function runCli(args, extraEnv = {}) {
   if (!("HEE_CLAUDE_TOOLS_HOME" in extraEnv)) delete env.HEE_CLAUDE_TOOLS_HOME;
   if (!("HEE_HERDR_TOOLS_HOME" in extraEnv)) delete env.HEE_HERDR_TOOLS_HOME;
   if (!("HEE_AGY_TOOLS_HOME" in extraEnv)) delete env.HEE_AGY_TOOLS_HOME;
+  if (!("HEE_SHELL_TOOLS_HOME" in extraEnv)) delete env.HEE_SHELL_TOOLS_HOME;
   return spawnSync("sh", [CLI, ...args], { cwd: ROOT, env, encoding: "utf8" });
 }
 
@@ -29,6 +30,7 @@ test("--help 출력에 지원 패키지와 --package가 포함되고 exit 0이�
     assert.match(r.stdout, /herdr-tools/);
     assert.match(r.stdout, /agy-tools/);
     assert.match(r.stdout, /claude-tools/);
+    assert.match(r.stdout, /shell-tools/);
     assert.match(r.stdout, /--package/);
     assert.match(r.stdout, /HEE_TOOL_SETTINGS_HOME/);
   }
@@ -60,6 +62,7 @@ test("여러 패키지 선택 시 패키지 전용 옵션을 넘기면 exit 2를
     ["install", "--package", "herdr-tools,agy-tools", "--skip-notify"],
     ["install", "--no-register-settings"],
     ["install", "--package", "claude-tools,agy-tools", "--only", "statusline"],
+    ["install", "--no-register-zshrc"],
   ];
   for (const args of cases) {
     const r = runCli(args);
@@ -115,6 +118,22 @@ test("단일 패키지(--package claude-tools)로 install과 status를 확인한
   }
 });
 
+test("단일 패키지(--package shell-tools)로 install과 status를 확인한다", () => {
+  const { dir, cleanup } = tmpHome("hee-shell-");
+  try {
+    const inst = runCli(["install", "--package", "shell-tools"], { HEE_TOOL_SETTINGS_HOME: dir });
+    assert.equal(inst.status, 0, inst.stderr);
+    assert.match(inst.stdout, /=== shell-tools ===/);
+    assert.doesNotMatch(inst.stdout, /=== agy-tools ===/);
+    assert.equal(existsSync(join(dir, ".config", "hee-tool-settings", "aliases.zsh")), true);
+
+    const st = runCli(["status", "--package", "shell-tools"], { HEE_TOOL_SETTINGS_HOME: dir });
+    assert.equal(st.status, 0, `stdout=${st.stdout} stderr=${st.stderr}`);
+  } finally {
+    cleanup();
+  }
+});
+
 test("통합 install은 claude-tools를 먼저 실행해 herdr-tools 상태줄 패치가 덮어쓰지 않는다", () => {
   const { dir, cleanup } = tmpHome("hee-order-");
   try {
@@ -136,6 +155,9 @@ test("status는 모든 패키지를 끝까지 실행하고 종료코드를 집�
     assert.match(emptyRes.stdout, /=== claude-tools ===/);
     assert.match(emptyRes.stdout, /=== herdr-tools ===/);
     assert.match(emptyRes.stdout, /=== agy-tools ===/);
+    assert.match(emptyRes.stdout, /=== shell-tools ===/);
+    const headers = [...emptyRes.stdout.matchAll(/^=== (.+) ===$/gm)].map((m) => m[1]);
+    assert.equal(headers.at(-1), "shell-tools");
 
     // ~/.config/herdr-app만 생성한 미설치 상태: 모든 패키지 exit 1 -> 최종 exit 1
     mkdirSync(join(dir, ".config", "herdr-app"), { recursive: true });
@@ -144,6 +166,7 @@ test("status는 모든 패키지를 끝까지 실행하고 종료코드를 집�
     assert.match(uninstRes.stdout, /=== claude-tools ===/);
     assert.match(uninstRes.stdout, /=== herdr-tools ===/);
     assert.match(uninstRes.stdout, /=== agy-tools ===/);
+    assert.match(uninstRes.stdout, /=== shell-tools ===/);
   } finally {
     cleanup();
   }

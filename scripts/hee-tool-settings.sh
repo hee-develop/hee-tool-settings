@@ -1,7 +1,8 @@
 #!/bin/sh
 # hee-tool-settings: 모노레포 통합 CLI (status | install | capture)
 #   status | install | capture [--package 이름[,이름...]] [옵션...]
-# 대상 루트는 각 패키지 변수(HEE_CLAUDE_TOOLS_HOME / HEE_HERDR_TOOLS_HOME / HEE_AGY_TOOLS_HOME)가 없을 때
+# 대상 루트는 각 패키지 변수(HEE_CLAUDE_TOOLS_HOME / HEE_HERDR_TOOLS_HOME / HEE_AGY_TOOLS_HOME /
+# HEE_SHELL_TOOLS_HOME)가 없을 때
 # HEE_TOOL_SETTINGS_HOME(기본 $HOME)으로 폴백된다.
 set -eu
 
@@ -9,7 +10,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$SCRIPT_DIR/.." && pwd)
 
 # claude-tools를 먼저 둔다: herdr-tools의 상태줄 패치가 대상 파일이 설치된 뒤에 실행된다.
-ALL_PACKAGES="claude-tools,herdr-tools,agy-tools"
+ALL_PACKAGES="claude-tools,herdr-tools,agy-tools,shell-tools"
 PACKAGES=
 PKG_COUNT=0
 PACKAGE_SET=0
@@ -25,8 +26,8 @@ usage() {
   capture   설치본 -> 저장소 역복사
 
 옵션:
-  --package 이름[,이름...]  실행할 패키지 선택 (기본: claude-tools,herdr-tools,agy-tools)
-                            지원 패키지: claude-tools, herdr-tools, agy-tools
+  --package 이름[,이름...]  실행할 패키지 선택 (기본: claude-tools,herdr-tools,agy-tools,shell-tools)
+                            지원 패키지: claude-tools, herdr-tools, agy-tools, shell-tools
   --dry-run                 실제 변경 없이 미리 보기
   --force                   capture 시 미커밋 변경이 있어도 진행
   -h, --help                도움말 표시
@@ -34,8 +35,8 @@ usage() {
 
 환경변수:
   HEE_TOOL_SETTINGS_HOME    대상 홈 루트 (기본 \$HOME).
-                            각 패키지의 HEE_CLAUDE_TOOLS_HOME / HEE_HERDR_TOOLS_HOME / HEE_AGY_TOOLS_HOME이
-                            설정되지 않았을 때 폴백으로 사용됩니다.
+                            각 패키지의 HEE_CLAUDE_TOOLS_HOME / HEE_HERDR_TOOLS_HOME / HEE_AGY_TOOLS_HOME /
+                            HEE_SHELL_TOOLS_HOME이 설정되지 않았을 때 폴백으로 사용됩니다.
 USAGE
 }
 
@@ -47,7 +48,7 @@ parse_packages() {
   while [ -n "$remaining" ]; do
     name=${remaining%%,*}
     case "$name" in
-      claude-tools|herdr-tools|agy-tools) ;;
+      claude-tools|herdr-tools|agy-tools|shell-tools) ;;
       *) die "알 수 없는 패키지: $name" ;;
     esac
     case ",$PACKAGES," in
@@ -69,6 +70,7 @@ package_script() {
     claude-tools) printf '%s\n' "$REPO/packages/claude-tools/scripts/claude-tools.sh" ;;
     herdr-tools) printf '%s\n' "$REPO/packages/herdr-tools/scripts/hee-herdr-tools.sh" ;;
     agy-tools) printf '%s\n' "$REPO/packages/agy-tools/scripts/agy-tools.sh" ;;
+    shell-tools) printf '%s\n' "$REPO/packages/shell-tools/scripts/shell-tools.sh" ;;
     *) die "알 수 없는 패키지: $1" ;;
   esac
 }
@@ -112,8 +114,7 @@ while [ "$rem" -gt 0 ]; do
 done
 
 if [ "$PACKAGE_SET" = 0 ]; then
-  PACKAGES=$ALL_PACKAGES
-  PKG_COUNT=3
+  parse_packages "$ALL_PACKAGES"
 fi
 
 if [ "$HAS_PKG_ONLY_OPT" = 1 ] && [ "$PKG_COUNT" -gt 1 ]; then
