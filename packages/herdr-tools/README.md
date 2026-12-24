@@ -66,7 +66,7 @@
 </tr>
 <tr>
 <td nowrap><a href="mods/space-history/README.md">space-history</a></td>
-<td>방문한 space를 뒤로·앞으로 이동하는 상단 버튼(마우스 옆 버튼·단축키 지원)</td>
+<td>방문한 탭을 뒤로·앞으로 이동하는 상단 버튼(마우스 옆 버튼·단축키 지원)</td>
 </tr>
 <tr>
 <td nowrap><img src="docs/icons/herdr-window.svg" width="16" height="16" alt=""> <a href="extensions/herdr-window/README.md">herdr-window</a></td>

@@ -1,7 +1,7 @@
 import { View, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, layout, nextCommand, run, settings, spaces, theme, window } from "herdr";
-import { emptyHistory, leftPadding, step, sync, target } from "./logic.js";
+import { checking, layout, nextCommand, panes, run, settings, spaces, theme, window } from "herdr";
+import { emptyHistory, leftPadding, step, sync, tabNames, target } from "./logic.js";
 
 const DELTA = { back: -1, forward: 1 };
 
@@ -19,12 +19,12 @@ export default class SpaceHistory extends View {
     });
   }
 
-  // 새 space 상태가 오면 Herdr가 다시 그리므로 render에서 부른다.
+  // 새 탭 상태가 오면 Herdr가 다시 그리므로 render에서 부른다.
   sync() {
     const all = spaces();
-    const active = all.find((s) => s.active)?.id;
+    const active = all.find((s) => s.active)?.tabs.find((c) => c.active)?.id;
     if (!active) return;
-    const next = sync(this.history, this.pending, active, new Set(all.map((s) => s.id)));
+    const next = sync(this.history, this.pending, active, new Set(all.flatMap((s) => s.tabs.map((c) => c.id))));
     this.history = next.history;
     this.pending = next.pending;
   }
@@ -37,8 +37,9 @@ export default class SpaceHistory extends View {
     const pending = { from, to: next.list[next.index] };
     this.history = next;
     this.pending = pending;
-    run("space.select", { id: pending.to });
-    // 이동이 실패하면 지금 space를 다시 기록할 수 있게 푼다.
+    // 다른 space의 탭이면 Herdr가 그 space로도 옮긴다.
+    run("tab.select", { id: pending.to });
+    // 이동이 실패하면 지금 탭을 다시 기록할 수 있게 푼다.
     cx.timer.after(1000, (cx) => {
       if (this.pending !== pending) return;
       this.pending = null;
@@ -50,7 +51,7 @@ export default class SpaceHistory extends View {
   render() {
     this.sync();
     const t = theme();
-    const names = new Map(spaces().map((s) => [s.id, s.name]));
+    const names = tabNames(spaces(), panes());
     const button = (name, label, icon) => {
       const id = target(this.history, DELTA[name]);
       const text = id ? `${label}: ${names.get(id) ?? ""}` : `${label} (기록 없음)`;
@@ -65,7 +66,7 @@ export default class SpaceHistory extends View {
     return h_flex().id("space-history").size_full().pl(leftPadding(layout(), window(), settings().zoom)).gap(2).items_center().bg(t.chrome)
       .on_window_mouse_up("back", (_e, cx) => this.go(-1, cx))
       .on_window_mouse_up("forward", (_e, cx) => this.go(1, cx))
-      .child(button("back", "이전 space", "chevron-left"))
-      .child(button("forward", "다음 space", "chevron-right"));
+      .child(button("back", "뒤로", "chevron-left"))
+      .child(button("forward", "앞으로", "chevron-right"));
   }
 }
