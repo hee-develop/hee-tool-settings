@@ -38,3 +38,10 @@ export function sync(history, pending, active, alive) {
   if (pending && active !== pending.to && pending.from.includes(active)) return { history: pruned, pending };
   return { history: visit(pruned, active), pending: null };
 }
+
+// 버튼을 macOS 신호등 바로 옆에 두기 위한 왼쪽 여백(px). 신호등은 확대 배율을 따르지 않으므로 zoom으로 나눈다.
+// 전체화면처럼 신호등이 없으면 창 가장자리 여백만 둔다.
+export function leftPadding(root, w, zoom) {
+  const lights = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights;
+  return lights ? (lights[0] + 64) / (zoom || 1) : 12;
+}

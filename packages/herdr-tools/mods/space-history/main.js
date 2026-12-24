@@ -1,7 +1,7 @@
 import { View, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { checking, nextCommand, run, spaces, theme } from "herdr";
-import { emptyHistory, step, sync, target } from "./logic.js";
+import { checking, layout, nextCommand, run, settings, spaces, theme, window } from "herdr";
+import { emptyHistory, leftPadding, step, sync, target } from "./logic.js";
 
 const DELTA = { back: -1, forward: 1 };
 
@@ -62,7 +62,7 @@ export default class SpaceHistory extends View {
         .child(svg(`mods/workspace-chrome/${icon}.svg`).size(14).text_color(t.muted).opacity(id ? 1 : 0.35));
     };
     // 마우스 옆 버튼은 터미널 위에서 눌러도 받도록 창 전체에서 듣는다.
-    return h_flex().id("space-history").size_full().gap(2).items_center().justify_center().bg(t.chrome)
+    return h_flex().id("space-history").size_full().pl(leftPadding(layout(), window(), settings().zoom)).gap(2).items_center().bg(t.chrome)
       .on_window_mouse_up("back", (_e, cx) => this.go(-1, cx))
       .on_window_mouse_up("forward", (_e, cx) => this.go(1, cx))
       .child(button("back", "이전 space", "chevron-left"))

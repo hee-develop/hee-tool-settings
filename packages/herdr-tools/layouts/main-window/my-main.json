@@ -229,24 +229,24 @@
       },
       "children": [
         {
-          "id": "membar",
-          "type": "block",
-          "content": {
-            "mod": "mem-bar"
-          },
-          "window_drag": true
-        },
-        {
           "id": "space-history",
           "type": "block",
           "content": {
             "mod": "space-history"
           },
           "size": {
-            "px": 50
+            "px": 136
           },
-          "min": 50,
-          "max": 50,
+          "min": 136,
+          "max": 136,
+          "window_drag": true
+        },
+        {
+          "id": "membar",
+          "type": "block",
+          "content": {
+            "mod": "mem-bar"
+          },
           "window_drag": true
         },
         {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LIMIT, emptyHistory, prune, step, sync, target, visit } from "../mods/space-history/logic.js";
+import { LIMIT, emptyHistory, leftPadding, prune, step, sync, target, visit } from "../mods/space-history/logic.js";
 
 const walk = (...ids) => ids.reduce(visit, emptyHistory());
 
@@ -52,4 +52,13 @@ test("이동이 끝나기 전에 옛 space로 다시 그려져도 앞쪽 기록�
 test("이동 중에 사용자가 다른 space를 고르면 그곳을 방문으로 센다", () => {
   const result = sync(step(walk("a", "b"), -1), { from: ["b"], to: "a" }, "d", new Set(["a", "b", "d"]));
   assert.deepEqual(result, { history: { list: ["a", "d"], index: 1 }, pending: null });
+});
+
+test("신호등이 있으면 그 옆에, 없으면 창 가장자리에 붙인다", () => {
+  const root = { traffic_lights: [12, 6] };
+  const mac = { platform: "macos", titlebar: "none", fullscreen: false };
+  assert.equal(leftPadding(root, mac, 1), 76);
+  assert.equal(leftPadding(root, mac, 2), 38);
+  assert.equal(leftPadding(root, { ...mac, fullscreen: true }, 1), 12);
+  assert.equal(leftPadding(root, null, undefined), 12);
 });
