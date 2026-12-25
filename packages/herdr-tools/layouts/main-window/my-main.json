@@ -212,22 +212,36 @@
   "titlebar": "none",
   "traffic_lights": [
     12,
-    6
+    8
   ],
   "background": "chrome",
   "terminal_padding": [
     6,
     18
   ],
+  "resizable": false,
   "children": [
     {
       "id": "topbar",
       "type": "row",
       "resizable": false,
       "size": {
-        "px": 24
+        "px": 30
       },
       "children": [
+        {
+          "id": "space-history",
+          "type": "block",
+          "content": {
+            "mod": "space-history"
+          },
+          "size": {
+            "px": 136
+          },
+          "min": 136,
+          "max": 136,
+          "window_drag": true
+        },
         {
           "id": "membar",
           "type": "block",
@@ -281,7 +295,7 @@
               "id": "sidebar-top",
               "type": "block",
               "size": {
-                "px": 40
+                "px": 35
               },
               "window_drag": true,
               "content": {
@@ -378,7 +392,7 @@
               "id": "tabs",
               "type": "block",
               "size": {
-                "px": 40
+                "px": 35
               },
               "window_drag": true,
               "content": {
