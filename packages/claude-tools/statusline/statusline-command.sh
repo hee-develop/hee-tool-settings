@@ -6,14 +6,11 @@ input=$(cat)
 # Extract values
 model_name=$(echo "$input" | jq -r '.model.display_name // empty')
 cwd=$(echo "$input" | jq -r '.workspace.current_dir // empty')
-project_name=$(basename "$cwd")
 used_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 ctx_size=$(echo "$input" | jq -r '.context_window.context_window_size // empty')
 rate_5h=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
 rate_5h_resets=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
 effort_level=$(echo "$input" | jq -r '.effort.level // empty')
-session_id=$(echo "$input" | jq -r '.session_id // empty')
-session_id_uri=$(echo "$input" | jq -r '.session_id // empty | @uri')
 
 # Herdr 상단 바(mem-bar mod)가 읽도록 사용량 한도를 캐시 파일로 남긴다 (rate_limits 가 있을 때만, 원자적 쓰기)
 rate_cache="$HOME/.claude/state/rate-limits.json"
@@ -99,11 +96,11 @@ if [ -s "$heka_health_file" ]; then
   fi
 fi
 
-# 1. Project name (밝은 핑크 배경 + 진회색 굵은 글씨)
-if [ -n "$project_name" ] && [ "$project_name" != "null" ]; then
+# 1. Git branch (밝은 청록 배경 + 진회색 글씨)
+if [ -n "$git_branch" ] && [ "$git_branch" != "HEAD" ]; then
   add_badge \
-    "$(printf '\033[48;2;255;121;198;%s;1m %s \033[0m' "$FG_DARK" "$project_name")" \
-    " $project_name "
+    "$(printf '\033[48;2;80;220;220;%sm %s \033[0m' "$FG_DARK" "$git_branch")" \
+    " $git_branch "
 fi
 
 # 2. Model name (밝은 초록 배경 + 진회색 굵은 글씨)
@@ -124,7 +121,7 @@ fi
 if [ -n "$used_pct" ]; then
   ctx_text="$(printf '%.0f%%' "$used_pct")"
   if [ -n "$ctx_size" ] && [ "$ctx_size" != "null" ]; then
-    ctx_text="${ctx_text}($(format_size "$ctx_size"))"
+    ctx_text="${ctx_text} [$(format_size "$ctx_size")]"
   fi
   add_badge \
     "$(printf '\033[48;2;130;170;255;%sm %s \033[0m' "$FG_DARK" "$ctx_text")" \
@@ -141,28 +138,12 @@ if [ -n "$rate_5h" ] && [ "$rate_5h" != "null" ]; then
       rh=$((remain / 3600))
       rm=$(( (remain % 3600) / 60 ))
       total_min=$((rh * 60 + rm))
-      rate_label="${rate_label}(${total_min}m)"
+      rate_label="${rate_label} [${total_min}m]"
     fi
   fi
   add_badge \
     "$(printf '\033[48;2;255;184;108;%sm %s \033[0m' "$FG_DARK" "$rate_label")" \
     " $rate_label "
-fi
-
-# 6. Git branch (밝은 청록 배경 + 진회색 글씨)
-if [ -n "$git_branch" ] && [ "$git_branch" != "HEAD" ]; then
-  add_badge \
-    "$(printf '\033[48;2;80;220;220;%sm %s \033[0m' "$FG_DARK" "$git_branch")" \
-    " $git_branch "
-fi
-
-# 7. Session ID (앞 8자리 축약, 밝은 노랑 배경 + 진회색 글씨) — 항상 마지막에 표시
-# OSC 8 링크를 Cmd+클릭하면 Herdr의 copy-link mod가 전체 ID를 복사한다
-if [ -n "$session_id" ]; then
-  short_sid="${session_id:0:8}"
-  add_badge \
-    "$(printf '\033]8;;%s\007\033[48;2;241;250;140;%sm %s \033[0m\033]8;;\007' "https://copy.invalid/session/${session_id_uri}" "$FG_DARK" "$short_sid")" \
-    " $short_sid "
 fi
 
 # 터미널 너비에 맞춰 배지를 출력 (넘치면 줄바꿈)

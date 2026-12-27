@@ -2,7 +2,7 @@
 
 # Antigravity CLI custom statusline (stack_with_default: true 전제)
 # 기본 statusline과 겹치는 항목(mode, model, effort)은 제외하고
-# 프로젝트명 / 컨텍스트 / 5시간 쿼터 / Git 브랜치 / 세션 ID (+ heka 경보)를 Claude 스타일 배지로 표시
+# Git 브랜치 / 컨텍스트 / 5시간 쿼터 (+ heka 경보)를 Claude 스타일 배지로 표시
 
 # Read JSON input from stdin
 input=$(cat)
@@ -14,8 +14,6 @@ ctx_size=""
 quota_rem=""
 quota_reset=""
 vcs_branch=""
-session_id=""
-session_id_uri=""
 term_width=""
 
 # Single jq invocation for performance
@@ -56,18 +54,11 @@ if [ -n "$input" ] && [ -x "$JQ_BIN" ]; then
       "quota_rem=" + ((if $q != null then ($q.value.remaining_fraction | tostring) else "" end) | @sh),
       "quota_reset=" + ((if ($q != null and $q.value.reset_in_seconds != null) then ($q.value.reset_in_seconds | tostring) else "" end) | @sh),
       "vcs_branch=" + ((.vcs.branch // "") | @sh),
-      "session_id=" + ((.session_id // .conversation_id // "") | @sh),
-      "session_id_uri=" + (((.session_id // .conversation_id // "") | @uri) | @sh),
       "term_width=" + ((if (.terminal_width // 0) > 0 then (.terminal_width | tostring) else "" end) | @sh)
   ' <<< "$input" 2>/dev/null)
   if [ -n "$parsed" ]; then
     eval "$parsed"
   fi
-fi
-
-project_name=""
-if [ -n "$cwd" ]; then
-  project_name=$(basename "$cwd")
 fi
 
 # git 브랜치 (JSON의 vcs.branch 우선, 없으면 워크스페이스 기준 git 조회)
@@ -118,18 +109,18 @@ if [ -s "$heka_health_file" ]; then
   fi
 fi
 
-# 1. Project name (라벤더 배경 + 진회색 굵은 글씨)
-if [ -n "$project_name" ] && [ "$project_name" != "null" ]; then
+# 1. Git branch (피치 배경 + 진회색 글씨)
+if [ -n "$git_branch" ] && [ "$git_branch" != "HEAD" ]; then
   add_badge \
-    "$(printf '\033[48;2;180;190;254;%s;1m %s \033[0m' "$FG_DARK" "$project_name")" \
-    " $project_name "
+    "$(printf '\033[48;2;250;179;135;%sm %s \033[0m' "$FG_DARK" "$git_branch")" \
+    " $git_branch "
 fi
 
 # 2. Context usage (민트 그린 배경 + 진회색 글씨, 사용률 + 컨텍스트 윈도우 크기)
 if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
   ctx_text="$(LC_NUMERIC=C printf '%.0f%%' "$used_pct")"
   if [ -n "$ctx_size" ] && [ "$ctx_size" != "null" ]; then
-    ctx_text="${ctx_text}($(format_size "$ctx_size"))"
+    ctx_text="${ctx_text} [$(format_size "$ctx_size")]"
   fi
   add_badge \
     "$(printf '\033[48;2;166;227;161;%sm %s \033[0m' "$FG_DARK" "$ctx_text")" \
@@ -147,39 +138,22 @@ if [ -n "$quota_rem" ] && [ "$quota_rem" != "null" ]; then
         rd=$((remain / 86400))
         rh=$(((remain % 86400) / 3600))
         if [ "$rh" -gt 0 ]; then
-          quota_label="${quota_label}(${rd}d${rh}h)"
+          quota_label="${quota_label} [${rd}d${rh}h]"
         else
-          quota_label="${quota_label}(${rd}d)"
+          quota_label="${quota_label} [${rd}d]"
         fi
       else
         total_min=$((remain / 60))
         if [ "$total_min" -le 0 ]; then
           total_min=1
         fi
-        quota_label="${quota_label}(${total_min}m)"
+        quota_label="${quota_label} [${total_min}m]"
       fi
     fi
   fi
   add_badge \
     "$(printf '\033[48;2;249;226;175;%sm %s \033[0m' "$FG_DARK" "$quota_label")" \
     " $quota_label "
-fi
-
-# 4. Git branch (피치 배경 + 진회색 글씨)
-if [ -n "$git_branch" ] && [ "$git_branch" != "HEAD" ]; then
-  add_badge \
-    "$(printf '\033[48;2;250;179;135;%sm %s \033[0m' "$FG_DARK" "$git_branch")" \
-    " $git_branch "
-fi
-
-# 5. Session ID (앞 8자리 축약, 스카이 블루 배경 + 진회색 글씨, Cmd+클릭 시 전체 UUID 복사)
-if [ -n "$session_id" ] && [ "$session_id" != "null" ]; then
-  short_sid="${session_id:0:8}"
-  sid_encoded="${session_id_uri:-$session_id}"
-  osc_url="https://copy.invalid/session/${sid_encoded}"
-  add_badge \
-    "$(printf '\033]8;;%s\007\033[48;2;137;220;235;%sm %s \033[0m\033]8;;\007' "$osc_url" "$FG_DARK" "$short_sid")" \
-    " $short_sid "
 fi
 
 # 터미널 너비에 맞춰 배지를 출력 (넘치면 줄바꿈)
