@@ -1,0 +1,8 @@
+{
+  "global": {
+    "cmd-[": "space-history.back",
+    "cmd-]": "space-history.forward",
+    "cmd-ctrl-[": "agent.prev",
+    "cmd-ctrl-]": "agent.next"
+  }
+}

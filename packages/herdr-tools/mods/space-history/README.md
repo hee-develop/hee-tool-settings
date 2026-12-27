@@ -6,14 +6,7 @@
 
 - `<` / `>` 버튼: 이전·다음에 보던 탭으로 이동합니다. 다른 space의 탭이면 space도 함께 바뀝니다. 갈 곳이 없으면 흐리게 보이고, 툴팁에 이동할 `space · 탭` 이름이 나옵니다.
 - 마우스 옆 버튼(뒤로·앞으로): 창 어디에서 눌러도 같은 동작을 합니다. 터미널 위에서 누르면 터미널 프로그램에도 그대로 전달됩니다.
-- 단축키: 이 저장소는 `keys.json`을 관리하지 않으므로 `~/.config/herdr-app/keys.json`의 `global`에 직접 넣습니다. `Cmd+[`·`Cmd+]`에 있던 에이전트 이동은 `Cmd+Ctrl+[`·`Cmd+Ctrl+]`로 옮기는 예입니다. 두 번째 창에서도 쓰려면 그 창의 `keys.json`에도 넣습니다.
-
-```json
-"cmd-[": "space-history.back",
-"cmd-]": "space-history.forward",
-"cmd-ctrl-[": "agent.prev",
-"cmd-ctrl-]": "agent.next"
-```
+- 단축키: `Cmd+[`(뒤로), `Cmd+]`(앞으로). [keybindings](../../extensions/keybindings/README.md)가 `keys.json`에 반영하고, 원래 이 키에 있던 에이전트 이동은 `Cmd+Ctrl+[`·`Cmd+Ctrl+]`로 옮깁니다.
 
 ## 기록 방식
 
