@@ -1,6 +1,6 @@
 # statusline
 
-Claude Code 하단 상태줄에 프로젝트명, 모델, effort, 컨텍스트 사용량, 5시간 사용 한도, Git 브랜치, 세션 ID를 배지로 표시하는 스크립트입니다.
+Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사용량, 5시간 사용 한도를 배지로 표시하는 스크립트입니다.
 
 ## 전제와 동작
 
@@ -16,15 +16,11 @@ Claude Code 하단 상태줄에 프로젝트명, 모델, effort, 컨텍스트 �
 | --- | --- | --- | --- |
 | 1 | 설정 폴더 표시 | `CUSTOMED` | `CLAUDE_CONFIG_DIR`이 `$HOME/.claude`와 다를 때 |
 | 2 | heka 건강 경보 (선택) | `heka ✗ <요약>` (최대 28자, `heka 점검 필요: ` 접두어·쉼표 뒤 제외) | `${HEKA_VAULT:-$HOME/heka-vault}/store/health.line` (파일이 비어 있지 않을 때만) |
-| 3 | 프로젝트명 | 작업 폴더 basename | `.workspace.current_dir` |
+| 3 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `git -C <작업 폴더> rev-parse --abbrev-ref HEAD` |
 | 4 | 모델 | 모델명 (괄호 표기 제거) | `.model.display_name` |
 | 5 | effort | `low`, `medium`, `high`, `xhigh`, `max` (강도가 높을수록 진한 빨강) | `.effort.level` |
-| 6 | 컨텍스트 사용량 | `<퍼센트>%(<크기>)` (예: `200000` -> `200K`, `1000000` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
-| 7 | 5시간 사용 한도 | `<사용률>%(<남은 분>m)` | `.rate_limits.five_hour.used_percentage`, `.rate_limits.five_hour.resets_at` |
-| 8 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `git -C <작업 폴더> rev-parse --abbrev-ref HEAD` |
-| 9 | 세션 ID | 앞 8자리 + OSC 8 링크 (`https://copy.invalid/session/<URI 인코딩된 ID>`) | `.session_id` |
-
-세션 ID 배지를 Cmd+클릭해 전체 ID를 복사하려면 Herdr의 [copy-link mod](../../herdr-tools/mods/copy-link/README.md)가 필요합니다.
+| 6 | 컨텍스트 사용량 | `<퍼센트>% [<크기>]` (예: `200000` -> `200K`, `1000000` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
+| 7 | 5시간 사용 한도 | `<사용률>% [<남은 분>m]` | `.rate_limits.five_hour.used_percentage`, `.rate_limits.five_hour.resets_at` |
 
 ## 개인정보
 

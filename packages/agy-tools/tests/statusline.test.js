@@ -13,7 +13,6 @@ const hasGit = spawnSync("git", ["--version"]).status === 0;
 
 function stripAnsi(s) {
   return s
-    .replace(/\x1b\]8;;[^\x07]*\x07/g, "")
     .replace(/\x1b\[[0-9;]*m/g, "");
 }
 
@@ -38,7 +37,7 @@ function runStatusline(payload, { env = {} } = {}) {
   }
 }
 
-test("프로젝트명, 컨텍스트 사용률 및 K/M 포맷, Git 브랜치, 세션 ID OSC 8 링크를 표시한다", { skip: !hasJq }, () => {
+test("Git 브랜치, 컨텍스트 사용률 및 K/M 포맷을 순서대로 표시하고 폴더명·세션 ID는 표시하지 않는다", { skip: !hasJq }, () => {
   const res200k = runStatusline({
     workspace: { current_dir: "/workspace/my-app" },
     context_window: { used_percentage: 42.6, context_window_size: 200000 },
@@ -48,13 +47,7 @@ test("프로젝트명, 컨텍스트 사용률 및 K/M 포맷, Git 브랜치, 세
   });
   assert.equal(res200k.status, 0, res200k.stderr);
   const plain = stripAnsi(res200k.stdout).trim();
-  assert.match(plain, /\bmy-app\b/);
-  assert.match(plain, /\b43%\(200K\)/);
-  assert.match(plain, /\bfeat\/status\b/);
-  assert.match(plain, /\b12345678\b/);
-  assert.ok(!plain.includes("12345678-90ab"));
-  assert.ok(res200k.stdout.includes("\x1b]8;;https://copy.invalid/session/12345678-90ab-cdef-1111-222233334444\x07"));
-  assert.ok(res200k.stdout.includes("\x1b]8;;\x07"));
+  assert.equal(plain, "feat/status  43% [200K]");
 
   const res1m = runStatusline({
     cwd: "/workspace/big-ctx",
@@ -63,18 +56,8 @@ test("프로젝트명, 컨텍스트 사용률 및 K/M 포맷, Git 브랜치, 세
   });
   assert.equal(res1m.status, 0);
   const plain1m = stripAnsi(res1m.stdout).trim();
-  assert.match(plain1m, /\bbig-ctx\b/);
-  assert.match(plain1m, /\b12%\(1M\)/);
-});
-
-test("session_id가 특수문자를 포함하면 OSC 8 URL에 인코딩되고 conversation_id 폴백을 지원한다", { skip: !hasJq }, () => {
-  const res = runStatusline({
-    conversation_id: "sess id/1+2",
-    terminal_width: 200,
-  });
-  assert.equal(res.status, 0);
-  assert.ok(res.stdout.includes("https://copy.invalid/session/sess%20id%2F1%2B2"));
-  assert.match(stripAnsi(res.stdout), /sess id\//);
+  assert.ok(!plain1m.includes("big-ctx"));
+  assert.match(plain1m, /\b12% \[1M\]/);
 });
 
 test("5시간 쿼터 우선 선택과 모델 계열별 매칭(gemini/claude/3p) 및 리셋 시간 포맷", { skip: !hasJq }, () => {
@@ -86,21 +69,21 @@ test("5시간 쿼터 우선 선택과 모델 계열별 매칭(gemini/claude/3p) 
     "disabled-5h": { remaining_fraction: 0.0, reset_in_seconds: 60, disabled: true },
   };
 
-  // Gemini -> gemini-5h 선택 (25%(30m))
+  // Gemini -> gemini-5h 선택 (25% [30m])
   const g = runStatusline({ model: { display_name: "Gemini 2.5 Pro" }, quota });
-  assert.match(stripAnsi(g.stdout), /25%\(30m\)/);
+  assert.match(stripAnsi(g.stdout), /25% \[30m\]/);
 
-  // Claude -> claude-5h 선택 (60%(1m), 60초 미만은 최소 1m)
+  // Claude -> claude-5h 선택 (60% [1m], 60초 미만은 최소 1m)
   const c = runStatusline({ model: { display_name: "Claude Sonnet" }, quota });
-  assert.match(stripAnsi(c.stdout), /60%\(1m\)/);
+  assert.match(stripAnsi(c.stdout), /60% \[1m\]/);
 
-  // Claude인데 claude-* 버킷이 없으면 3p-* 폴백 (40%(1d1h))
+  // Claude인데 claude-* 버킷이 없으면 3p-* 폴백 (40% [1d1h])
   const quotaNoClaude = {
     "gemini-5h": { remaining_fraction: 0.75, reset_in_seconds: 1800 },
     "3p-5h": { remaining_fraction: 0.6, reset_in_seconds: 90000 },
   };
   const cFallback = runStatusline({ model: { display_name: "Claude Opus" }, quota: quotaNoClaude });
-  assert.match(stripAnsi(cFallback.stdout), /40%\(1d1h\)/);
+  assert.match(stripAnsi(cFallback.stdout), /40% \[1d1h\]/);
 
   // 기타 3P 모델 -> 3p-* 선택, 정확히 일 단위면 Xd만 표시
   const other = runStatusline({
@@ -110,7 +93,7 @@ test("5시간 쿼터 우선 선택과 모델 계열별 매칭(gemini/claude/3p) 
       "3p_5h": { remaining_fraction: 0.5, reset_in_seconds: 172800 },
     },
   });
-  assert.match(stripAnsi(other.stdout), /50%\(2d\)/);
+  assert.match(stripAnsi(other.stdout), /50% \[2d\]/);
 });
 
 test("vcs.branch가 없으면 git 저장소에서 브랜치를 조회한다", { skip: !hasJq || !hasGit }, () => {
@@ -160,7 +143,6 @@ test("terminal_width에 맞춰 배지를 줄바꿈한다", { skip: !hasJq }, () 
     workspace: { current_dir: "/workspace/long-project-name" },
     context_window: { used_percentage: 55, context_window_size: 200000 },
     vcs: { branch: "feature/wrap-test" },
-    session_id: "abcdef12-0000-0000-0000-000000000000",
   };
 
   const wide = runStatusline({ ...payload, terminal_width: 200 });
@@ -170,8 +152,6 @@ test("terminal_width에 맞춰 배지를 줄바꿈한다", { skip: !hasJq }, () 
   const lines = narrow.stdout.trimEnd().split("\n");
   assert.ok(lines.length >= 2, `줄바꿈 기대, 실제 줄 수=${lines.length}`);
   const plainJoined = stripAnsi(lines.join(" "));
-  assert.ok(plainJoined.includes("long-project-name"));
-  assert.ok(plainJoined.includes("55%(200K)"));
+  assert.ok(plainJoined.includes("55% [200K]"));
   assert.ok(plainJoined.includes("feature/wrap-test"));
-  assert.ok(plainJoined.includes("abcdef12"));
 });
