@@ -1,6 +1,6 @@
 # agy-tools
 
-Antigravity CLI(`agy`)용 커스텀 상태줄(`statusline`)과 실시간 터미널 탭 제목(`title`) 스크립트 모음입니다.
+Antigravity CLI(`agy`)용 커스텀 상태줄(`statusline`), 실시간 터미널 탭 제목(`title`), 한국어 대화 제목 훅(`ko-title`) 스크립트 모음입니다.
 
 ## 구성
 
@@ -8,6 +8,7 @@ Antigravity CLI(`agy`)용 커스텀 상태줄(`statusline`)과 실시간 터미�
 | --- | --- | --- |
 | `statusline` | 프로젝트명, 컨텍스트 사용량, 5시간 쿼터, Git 브랜치, 세션 ID, 선택적 heka 건강 경보를 배지로 표시 | [statusline/README.md](statusline/README.md) |
 | `title` | `annotations/<conversation_id>.pbtxt` 기반 실시간 대화 제목을 OSC 1 탭 제목과 stdout으로 출력 | [title/README.md](title/README.md) |
+| `ko-title` | 턴이 끝났을 때 대화 제목에 한글이 없으면 한국어 제목을 만들어 바꾸는 Stop 훅 | [ko-title/README.md](ko-title/README.md) |
 
 ## 설치·상태 확인·역복사
 
@@ -17,13 +18,14 @@ Antigravity CLI(`agy`)용 커스텀 상태줄(`statusline`)과 실시간 터미�
 # 상태 확인 (차이 있으면 종료코드 1)
 sh packages/agy-tools/scripts/agy-tools.sh status
 
-# 전체 설치 (~/.gemini/antigravity-cli/ 복사 및 settings.json 자동 등록)
+# 전체 설치 (~/.gemini/antigravity-cli/ 복사 및 settings.json·hooks.json 자동 등록)
 sh packages/agy-tools/scripts/agy-tools.sh install
 
-# 일부 항목만 설치 / 미리보기 / settings.json 등록 생략
+# 일부 항목만 설치 / 미리보기 / 설정·훅 등록 생략
 sh packages/agy-tools/scripts/agy-tools.sh install --only statusline
 sh packages/agy-tools/scripts/agy-tools.sh install --dry-run
 sh packages/agy-tools/scripts/agy-tools.sh install --no-register-settings
+sh packages/agy-tools/scripts/agy-tools.sh install --no-register-hooks
 
 # 홈에 수정된 설치본을 저장소로 역복사
 sh packages/agy-tools/scripts/agy-tools.sh capture
@@ -52,6 +54,16 @@ sh scripts/hee-tool-settings.sh capture --package agy-tools
 sh packages/agy-tools/scripts/register-settings.sh --check
 sh packages/agy-tools/scripts/register-settings.sh --dry-run
 sh packages/agy-tools/scripts/register-settings.sh --only statusline,title
+```
+
+## `hooks.json` 자동 등록
+
+- `ko-title`을 설치하면 `~/.gemini/config/hooks.json`에 `ko-title` 키를 등록합니다(`--no-register-hooks`로 생략 가능). `herdr-resume` 등 다른 키는 그대로 보존합니다.
+- 기존 파일은 `settings.json`과 같은 백업 위치에 저장하고, 이미 등록돼 있으면 다시 쓰지 않습니다.
+
+```sh
+sh packages/agy-tools/scripts/register-hooks.sh --check
+sh packages/agy-tools/scripts/register-hooks.sh --dry-run
 ```
 
 라이선스와 서드파티 출처는 [LICENSE](../../LICENSE) 및 [NOTICE](../../NOTICE)를 참고하세요.
