@@ -527,6 +527,16 @@ export function parseSummaries(out) {
 // ---------------------------------------------------------------------------
 // 보드 행 구성
 
+// 행 우클릭 메뉴 치수(ai-sessions의 ROW_MENU와 같다).
+export const ROW_MENU = { width: 160, pad: 5, item: 28 };
+export function rowMenuHeight() { return ROW_MENU.pad * 2 + ROW_MENU.item; }
+
+// "도구:세션 ID" -> 세션 ID. 세션을 모르는 행(key 없음)이면 null.
+export function sessionId(key) {
+  const i = typeof key === "string" ? key.indexOf(":") : -1;
+  return i > 0 ? key.slice(i + 1) || null : null;
+}
+
 // mapRunning 결과(Map key -> address) -> Map(address -> key).
 export function invertRunning(runningMap) {
   const out = new Map();

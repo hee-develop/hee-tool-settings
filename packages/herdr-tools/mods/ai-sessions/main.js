@@ -286,6 +286,8 @@ export default class AiSessions extends View {
     const shown = this.visibleNow();
     if (shown && !this.shown && !checking()) this.onShown(cx);
     this.shown = shown;
+    // 지금 보고 있는 터미널. 그 세션의 행은 배경을 강조한다(context-board와 같은 규칙).
+    this.focusedAddress = focused()?.terminal ?? null;
     const narrow = this.width < NARROW;
     const spaceList = spaces();
     const paneList = panes();
@@ -325,6 +327,8 @@ export default class AiSessions extends View {
     return narrow ? root.child(body) : root.child(this.header(t, filterCount)).child(body);
   }
 
+  isFocused(row) { return row.address != null && row.address === this.focusedAddress; }
+
   wideList(t, rows, info, now, hasRows) {
     const h = home();
     const list = v_flex().id("ai-sessions-list").flex_1().min_h(0).px(8).overflow_y_scrollbar().mode("hover");
@@ -350,6 +354,7 @@ export default class AiSessions extends View {
         right = div().flex_none().text_size(11.5).text_color(t.dim).child(fmtAge(now - row.at));
       }
       return v_flex().id(`ai-row-${row.key}`).h(48).px(8).gap(1).flex_none().justify_center().rounded(7)
+        .when(this.isFocused(row), (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover)).cursor_pointer().tooltip(tip)
         .on_click((_e, cx) => this.activate(row, cx))
         .on_mouse_down("right", (_e, cx) => this.openRowMenu(row, cx))
@@ -368,6 +373,7 @@ export default class AiSessions extends View {
       const { status, color, spaceName } = info(row);
       const tip = [row.title, row.cwd, row.address ? (status === "blocked" ? "실행 중 (입력 필요)" : "실행 중") : null, clickHint(Boolean(row.address), spaceName)].filter(Boolean).join("\n");
       return h_flex().id(`ai-rail-${row.key}`).w(32).h(28).flex_none().relative().items_center().justify_center().rounded(6)
+        .when(this.isFocused(row), (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover)).cursor_pointer().tooltip(tip)
         .on_click((_e, cx) => this.activate(row, cx))
         .on_mouse_down("right", (_e, cx) => this.openRowMenu(row, cx))
