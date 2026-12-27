@@ -21,29 +21,64 @@ case "$CONV_ID" in
     ANN_FILE="$HOME/.gemini/antigravity-cli/annotations/$CONV_ID.pbtxt"
     if [ -r "$ANN_FILE" ]; then
       while IFS= read -r LINE || [ -n "$LINE" ]; do
+        LINE=${LINE#"${LINE%%[![:space:]]*}"}
         case "$LINE" in
           title:*)
             RAW=${LINE#title:}
-            RAW=${RAW#"${RAW%%[![:space:]]*}"}
-            case "$RAW" in
-              *\\*)
-                TITLE=$(printf '%s' "$RAW" | /usr/bin/jq -Rr '
-                  (try fromjson catch (sub("^\""; "") | sub("\"$"; "")))
-                  | gsub("[[:cntrl:]]"; " ")
-                  | gsub("^\\s+|\\s+$"; "")
-                ' 2>/dev/null || true)
-                ;;
-              \"*\")
-                RAW=${RAW#\"}
-                TITLE=${RAW%\"}
-                ;;
-              *)
-                TITLE=$RAW
-                ;;
-            esac
-            break
+            ;;
+          *[[:space:]]title:*)
+            RAW=${LINE#*[[:space:]]title:}
+            ;;
+          *)
+            continue
             ;;
         esac
+        RAW=${RAW#"${RAW%%[![:space:]]*}"}
+        case "$RAW" in
+          \"*)
+            REST=${RAW#\"}
+            FIRST=${REST%%\"*}
+            case "$FIRST" in
+              *\\*|*[[:cntrl:]]*)
+                USE_JQ=1
+                ;;
+              *)
+                if [ "$FIRST" != "$REST" ]; then
+                  USE_JQ=0
+                else
+                  USE_JQ=1
+                fi
+                ;;
+            esac
+            if [ "$USE_JQ" = 0 ]; then
+              TITLE=$FIRST
+              TITLE=${TITLE#"${TITLE%%[![:space:]]*}"}
+              TITLE=${TITLE%"${TITLE##*[![:space:]]}"}
+            else
+              TITLE=$(printf '%s' "$RAW" | /usr/bin/jq -Rr '
+                (if test("^\"([^\"\\\\]|\\\\.)*\"") then match("^\"([^\"\\\\]|\\\\.)*\"").string else . end)
+                | (try fromjson catch (
+                    gsub("\\\\(?<c>.)"; if .c == "'"'"'" then "'"'"'" else "\\\(.c)" end)
+                    | try fromjson catch (sub("^\""; "") | sub("\"$"; ""))
+                  ))
+                | gsub("[[:cntrl:]]"; " ")
+                | gsub("^\\s+|\\s+$"; "")
+              ' 2>/dev/null || true)
+            fi
+            ;;
+          *\\*|*[[:cntrl:]]*)
+            TITLE=$(printf '%s' "$RAW" | /usr/bin/jq -Rr '
+              (try fromjson catch .)
+              | gsub("[[:cntrl:]]"; " ")
+              | gsub("^\\s+|\\s+$"; "")
+            ' 2>/dev/null || true)
+            ;;
+          *)
+            TITLE=$RAW
+            TITLE=${TITLE%"${TITLE##*[![:space:]]}"}
+            ;;
+        esac
+        break
       done < "$ANN_FILE"
     fi
     ;;
