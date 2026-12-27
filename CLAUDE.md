@@ -21,7 +21,7 @@
   - `install`은 mod를 `~/.config/herdr-app/mods`로 rsync 복사하고, 레이아웃·`herdr-window`·알림 헬퍼도 복사합니다. 두 번째 창(`~/.config/herdr-app-2/mods`)의 mod는 저장소가 아니라 메인 설치본을 가리키는 링크입니다.
   - `install`은 `packages/herdr-tools/extensions/herdr-resume/herdr-resume.sh`를 `~/.claude/scripts/herdr-resume.sh`로 복사하고, Claude Code·Codex·Antigravity CLI 설정에 복원 훅을 등록합니다(`--no-register-hooks`로 생략). 이 설치본도 저장소와 동기화되지 않으며 `status`·`capture` 대상입니다.
   - `install`은 저장소에 있는 mod만 복사하고, 저장소에 없는 mod를 설치본에서 지우지 않습니다. 저장소에서 mod를 지웠다면 설치본에서도 따로 지웁니다.
-- `agy-tools`(`packages/agy-tools/`): Antigravity CLI(`agy`)는 `~/.gemini/antigravity-cli/{statusline.sh,title.sh,settings.json}`의 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
+- `agy-tools`(`packages/agy-tools/`): Antigravity CLI(`agy`)는 `~/.gemini/antigravity-cli/{statusline.sh,title.sh,ko-title.py,settings.json}`과 `~/.gemini/config/hooks.json`의 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
   - 저장소를 고친 뒤 반영하려면 `sh packages/agy-tools/scripts/agy-tools.sh install`(일부만이면 `--only 이름`, 또는 `sh scripts/hee-tool-settings.sh install --package agy-tools`)을 실행합니다.
 - `shell-tools`(`packages/shell-tools/`): zsh는 `~/.zshrc`가 source하는 `~/.config/hee-tool-settings/aliases.zsh` 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
   - 저장소를 고친 뒤 반영하려면 `sh packages/shell-tools/scripts/shell-tools.sh install`(또는 `sh scripts/hee-tool-settings.sh install --package shell-tools`)을 실행하고, `source ~/.zshrc` 하거나 새 터미널을 엽니다.

@@ -16,7 +16,7 @@
 </tr>
 <tr>
 <td><a href="packages/agy-tools/README.md"><code>packages/agy-tools</code></a></td>
-<td>Antigravity CLI(<code>agy</code>) 커스텀 상태줄(<code>statusline.sh</code>)과 탭 제목(<code>title.sh</code>) 스크립트 및 설정 관리</td>
+<td>Antigravity CLI(<code>agy</code>) 커스텀 상태줄(<code>statusline.sh</code>)과 탭 제목(<code>title.sh</code>), 한국어 대화 제목 훅(<code>ko-title.py</code>) 스크립트 및 설정 관리</td>
 </tr>
 <tr>
 <td><a href="packages/shell-tools/README.md"><code>packages/shell-tools</code></a></td>

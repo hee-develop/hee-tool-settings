@@ -308,3 +308,75 @@ test("agy-tools: capture --dry-run은 저장소를 건드리지 않고 차이를
     t.cleanup();
   }
 });
+
+// ---- register-hooks.sh / ko-title 설치 ----
+
+const REGISTER_HOOKS = join(PKG, "scripts", "register-hooks.sh");
+
+test("register-hooks: 다른 훅을 보존하고 등록하며 재실행하면 바꾸지 않는다", { skip: !hasJq }, () => {
+  const t = makeHome();
+  try {
+    const hooks = join(t.home, ".gemini", "config", "hooks.json");
+    mkdirSync(dirname(hooks), { recursive: true });
+    const other = { SessionStart: [{ type: "command", command: "other.sh", timeout: 10 }] };
+    const orig = JSON.stringify({ "herdr-resume": other });
+    writeFileSync(hooks, orig, { mode: 0o640 });
+
+    assert.equal(runScript(REGISTER_HOOKS, t.home, ["--check"]).status, 1);
+    assert.equal(runScript(REGISTER_HOOKS, t.home, ["--dry-run"]).status, 0);
+    assert.equal(readFileSync(hooks, "utf8"), orig);
+
+    const r = runScript(REGISTER_HOOKS, t.home, []);
+    assert.equal(r.status, 0, r.stderr);
+    const after = readFileSync(hooks, "utf8");
+    assert.deepEqual(JSON.parse(after), {
+      "herdr-resume": other,
+      "ko-title": {
+        Stop: [{ type: "command", command: "~/.gemini/antigravity-cli/ko-title.py", timeout: 5 }],
+      },
+    });
+    assert.equal(statSync(hooks).mode & 0o777, 0o640);
+    assert.equal(listBackupFiles(t.backupRoot).length, 1);
+
+    assert.match(runScript(REGISTER_HOOKS, t.home, []).stdout, /이미 등록됨/);
+    assert.equal(readFileSync(hooks, "utf8"), after);
+    assert.equal(runScript(REGISTER_HOOKS, t.home, ["--check"]).status, 0);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("register-hooks: 객체가 아닌 JSON이면 exit 2, 원본 보존", { skip: !hasJq }, () => {
+  const t = makeHome();
+  try {
+    const hooks = join(t.home, ".gemini", "config", "hooks.json");
+    mkdirSync(dirname(hooks), { recursive: true });
+    for (const bad of ["{ broken json", "[]\n"]) {
+      writeFileSync(hooks, bad);
+      for (const args of [[], ["--dry-run"], ["--check"]]) {
+        assert.equal(runScript(REGISTER_HOOKS, t.home, args).status, 2);
+        assert.equal(readFileSync(hooks, "utf8"), bad);
+      }
+    }
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("agy-tools: --only ko-title은 스크립트와 훅만 설치하고 --no-register-hooks는 훅을 건너뛴다", { skip: !hasJq }, () => {
+  for (const skipHooks of [false, true]) {
+    const t = makeHome();
+    try {
+      const args = ["install", "--only", "ko-title", ...(skipHooks ? ["--no-register-hooks"] : [])];
+      const r = runScript(CLI, t.home, args);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(statSync(join(t.agyDir, "ko-title.py")).mode & 0o777, 0o755);
+      assert.ok(!existsSync(join(t.agyDir, "title.sh")));
+      assert.ok(!existsSync(t.settings));
+      assert.equal(existsSync(join(t.home, ".gemini", "config", "hooks.json")), !skipHooks);
+      assert.equal(runScript(CLI, t.home, ["status", "--no-register-hooks"]).status, 2);
+    } finally {
+      t.cleanup();
+    }
+  }
+});
