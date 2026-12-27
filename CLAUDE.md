@@ -20,6 +20,7 @@
   - 저장소를 고쳐도 Herdr에는 반영되지 않습니다. 반영하려면 `sh packages/herdr-tools/scripts/hee-herdr-tools.sh install`(일부만이면 `--only 이름`, 또는 `sh scripts/hee-tool-settings.sh install --package herdr-tools`)로 설치한 뒤 Herdr를 재시작합니다.
   - `install`은 mod를 `~/.config/herdr-app/mods`로 rsync 복사하고, 레이아웃·`herdr-window`·알림 헬퍼도 복사합니다. 두 번째 창(`~/.config/herdr-app-2/mods`)의 mod는 저장소가 아니라 메인 설치본을 가리키는 링크입니다.
   - `install`은 `packages/herdr-tools/extensions/herdr-resume/herdr-resume.sh`를 `~/.claude/scripts/herdr-resume.sh`로 복사하고, Claude Code·Codex·Antigravity CLI 설정에 복원 훅을 등록합니다(`--no-register-hooks`로 생략). 이 설치본도 저장소와 동기화되지 않으며 `status`·`capture` 대상입니다.
+  - `install`은 `keys.json`에서 `packages/herdr-tools/extensions/keybindings/keybindings.json`에 적힌 단축키만 바꿉니다(`--no-patch-keys`로 생략). `status`도 그 키만 비교하고 `capture`는 가져오지 않습니다. 나머지 단축키는 이 저장소가 관리하지 않습니다.
   - `install`은 저장소에 있는 mod만 복사하고, 저장소에 없는 mod를 설치본에서 지우지 않습니다. 저장소에서 mod를 지웠다면 설치본에서도 따로 지웁니다.
 - `agy-tools`(`packages/agy-tools/`): Antigravity CLI(`agy`)는 `~/.gemini/antigravity-cli/{statusline.sh,title.sh,ko-title.py,settings.json}`과 `~/.gemini/config/hooks.json`의 설치본을 읽으며, 이 저장소를 직접 읽지 않습니다.
   - 저장소를 고친 뒤 반영하려면 `sh packages/agy-tools/scripts/agy-tools.sh install`(일부만이면 `--only 이름`, 또는 `sh scripts/hee-tool-settings.sh install --package agy-tools`)을 실행합니다.

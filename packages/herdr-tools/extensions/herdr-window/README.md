@@ -21,7 +21,7 @@ Claude Code 세션 안에서 실행해도 그 세션의 환경변수(`CLAUDE_COD
   - `mods/<name>`: 메인 홈(`~/.config/herdr-app`)의 같은 mod로 향하는 심볼릭 링크. `system-notify`는 제외합니다(알림은 메인 창에서만).
 - 덮어쓰거나 바꾸기 전의 파일은 `~/.local/state/hee-herdr-tools/backup/<타임스탬프>/`에 백업합니다.
 
-`keys.json`, `settings.json`은 이 저장소가 관리하지 않습니다. 원본을 고치면 두 번째 홈에도 직접 반영해야 합니다.
+`keys.json`은 [keybindings](../keybindings/README.md)에 적힌 단축키만 두 홈에 함께 반영합니다. 나머지 단축키와 `settings.json`은 이 저장소가 관리하지 않으므로, 원본을 고치면 두 번째 홈에도 직접 반영해야 합니다.
 
 단독으로 쓰려면 스크립트를 그대로 실행하거나(`sh packages/herdr-tools/extensions/herdr-window/herdr-window`), 원하는 PATH 위치에 복사해 실행 권한을 주면 됩니다. 이 경우 두 번째 홈의 레이아웃과 mod 링크는 직접 준비해야 합니다.
 

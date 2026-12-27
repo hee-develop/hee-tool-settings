@@ -1,6 +1,6 @@
 #!/bin/sh
 # hee-herdr-tools: 저장소(원본) <-> herdr 홈 설치·동기화.
-#   status | install [--only 이름[,이름...]] [--dry-run] [--skip-notify] [--no-patch-statusline] [--no-register-hooks]
+#   status | install [--only 이름[,이름...]] [--dry-run] [--skip-notify] [--no-patch-statusline] [--no-register-hooks] [--no-patch-keys]
 #   capture [--dry-run] [--force]
 # 대상 루트는 HEE_HERDR_TOOLS_HOME 또는 HEE_TOOL_SETTINGS_HOME(기본 $HOME)으로 바꿀 수 있다.
 set -eu
@@ -25,6 +25,8 @@ DRY=0; SKIP_NOTIFY=0; FORCE=0
 ONLY=
 # 1: herdr-resume 설치 때 에이전트 훅을 등록하지 않음
 NO_REGISTER_HOOKS=0
+# 1: keys.json에 단축키를 반영하지 않음
+NO_PATCH_KEYS=0
 # auto: usage-bar(mem-bar)를 설치할 때 상태줄 패치 / 1: 항상 / 0: 하지 않음
 PATCH_STATUSLINE=auto
 
@@ -36,14 +38,15 @@ usage() {
   cat <<USAGE
 사용법: sh packages/herdr-tools/scripts/hee-herdr-tools.sh <status|install|capture> [옵션]
   status                                저장소와 설치본의 차이 표시 (차이 있으면 종료코드 1)
-  install [--only 이름[,이름...]] [--dry-run] [--skip-notify] [--no-patch-statusline] [--no-register-hooks]
+  install [--only 이름[,이름...]] [--dry-run] [--skip-notify] [--no-patch-statusline] [--no-register-hooks] [--no-patch-keys]
     기본은 전체 설치. --only를 지정하면 나열한 항목만 설치 (기존 미선택 항목 유지).
     mod: $(repo_mods | paste -s -d ' ' -)
-    기타: layout herdr-window notify-helper herdr-resume (usage-bar는 mem-bar의 별칭)
+    기타: layout herdr-window notify-helper herdr-resume keybindings (usage-bar는 mem-bar의 별칭)
     system-notify를 선택하면 notify-helper도 설치 (--skip-notify로 제외).
     usage-bar를 설치하면 Claude Code 상태줄이 사용량 캐시를 쓰도록 자동 패치 (기존 스크립트 백업).
     --no-patch-statusline: 상태줄 패치를 하지 않음. --patch-statusline: usage-bar 없이도 패치.
     herdr-resume을 설치하면 Claude Code·Codex·Antigravity CLI 설정에 복원 훅을 등록 (기존 설정 백업). --no-register-hooks: 등록하지 않음.
+    keybindings를 설치하면 keys.json에서 이 저장소가 정한 단축키만 바꿈 (기존 파일 백업). --no-patch-keys: 바꾸지 않음.
   capture [--dry-run] [--force]         홈 -> 저장소 역복사 (저장소가 깨끗해야 함)
 환경변수: HEE_HERDR_TOOLS_HOME 또는 HEE_TOOL_SETTINGS_HOME (기본 \$HOME)
 USAGE
@@ -67,7 +70,7 @@ parse_selection() {
     name=${remaining%%,*}
     case "$name" in
       usage-bar) name=mem-bar ;;
-      layout|herdr-window|notify-helper|herdr-resume) ;;
+      layout|herdr-window|notify-helper|herdr-resume|keybindings) ;;
       *[!a-z0-9-]*) die "알 수 없는 설치 항목: $name" ;;
       *)
         case " $available " in
@@ -162,6 +165,13 @@ cmd_status() {
     hooks_status=0
     sh "$REPO/extensions/herdr-resume/register-hooks.sh" --check >/dev/null 2>&1 || hooks_status=$?
     if [ "$hooks_status" = 1 ]; then report "[훅] herdr-resume 훅이 등록되지 않음 (sh packages/herdr-tools/extensions/herdr-resume/register-hooks.sh)"; fi
+    keys_status=0
+    sh "$REPO/extensions/keybindings/patch-keys.sh" --check >/dev/null 2>&1 || keys_status=$?
+    case "$keys_status" in
+      0) ;;
+      1) report "[단축키] keys.json에 반영되지 않음 (sh packages/herdr-tools/extensions/keybindings/patch-keys.sh)" ;;
+      *) report "[단축키] keys.json을 확인할 수 없음 (sh packages/herdr-tools/extensions/keybindings/patch-keys.sh --check)" ;;
+    esac
   fi
   if [ -d "$HOME2" ]; then
     status_file "$REPO/layouts/second-window/my-main.json" "$HOME2/layouts/my-main.json" "layouts/second-window/my-main.json"
@@ -262,6 +272,8 @@ cmd_install() {
   else
     say "두 번째 홈 없음: 건너뜀"
   fi
+  # 단축키가 부르는 mod를 설치한 뒤에 반영한다.
+  if selected keybindings; then install_keys; fi
   if selected system-notify || selected notify-helper; then install_notify; fi
   if [ "$patch_needed" = 1 ]; then sh "$patch"; fi
   if [ -d "$BACKUP" ]; then say "백업 생성됨: $BACKUP"; else say "백업할 변경 없음"; fi
@@ -285,6 +297,21 @@ install_resume() {
     if [ "$reg_status" != 0 ]; then
       say "경고: herdr-resume 훅 등록에 실패했습니다(위 메시지 참고). 설치는 계속합니다."
     fi
+  fi
+}
+
+install_keys() {
+  say "keybindings"
+  if [ "$NO_PATCH_KEYS" = 1 ]; then
+    say "  단축키 반영: 건너뜀 (--no-patch-keys)"
+  elif ! command -v jq >/dev/null; then
+    say "경고: jq가 없어 단축키 반영을 건너뜁니다. jq 설치 후 sh packages/herdr-tools/extensions/keybindings/patch-keys.sh 를 실행하세요."
+  else
+    keys_args=
+    [ "$DRY" = 1 ] && keys_args=--dry-run
+    # shellcheck disable=SC2086
+    sh "$REPO/extensions/keybindings/patch-keys.sh" $keys_args \
+      || say "경고: 단축키 반영에 실패했습니다(위 메시지 참고). 설치는 계속합니다."
   fi
 }
 
@@ -370,6 +397,10 @@ while [ "$#" -gt 0 ]; do
     --no-register-hooks)
       [ "$SUB" = install ] || die "--no-register-hooks는 install에서 사용할 수 있습니다"
       NO_REGISTER_HOOKS=1
+      ;;
+    --no-patch-keys)
+      [ "$SUB" = install ] || die "--no-patch-keys는 install에서 사용할 수 있습니다"
+      NO_PATCH_KEYS=1
       ;;
     -h|--help) usage; exit 0 ;;
     *) die "알 수 없는 옵션: $1" ;;
