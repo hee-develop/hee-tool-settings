@@ -2,19 +2,22 @@
 // "내 차례"(blocked·done) 세션, "진행 중"(working) 세션, 그 밖에 열려 있는(대기 중인) 세션을 요약과 함께 보여 준다. 한 mod가 props로 역할을 나눈다:
 //   props { worker: true }  레이아웃의 0px 블록에서 살아 있으며 화면에는 아무것도 그리지 않는다.
 //   props { panel: true }   우측 패널의 Context 탭. 보드 화면을 재사용하되 키보드를 가져가지 않고, 보일 때만 갱신한다.
+//   props { rowMenu }        세션 행 우클릭 메뉴(menu.js).
 //   그 외                    팝업(mod.json의 overlay)으로 열리는 보드.
 // 두 역할은 shared 키(logic.js의 PAUSED_KEY, TICK_KEY, REQUEST_KEY)로만 대화한다.
 // 주의: 메서드 이름 close는 herdr의 정리 훅이라 보드 닫기에 쓰지 않는다(dismiss).
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, exec, focused, home, layout, panes, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window } from "herdr";
+import { agents, checking, closeOverlay, exec, focused, home, layout, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, terminals, theme, window } from "herdr";
 import {
   STATE_REL, KEEP_DAYS, PAUSED_KEY, TICK_KEY, REQUEST_KEY, RUNNING_SCRIPT, LIST_SCRIPT, PRUNE_SCRIPT, WRITE_SCRIPT, SUMMARIZE_SCRIPT,
   SUMMARY_SCHEMA, SYSTEM_PROMPT, USER_PROMPT, TURN_SCRIPTS,
   parseRunning, mapRunning, invertRunning, parseTurns, buildDigest, parseSummary, parseSummaries, detectTurnEnds, planRun, summaryFile, makeRecord,
   waitingRows, workingRows, openGroups, pickSpace, fmtAge, folderLabel, isBlockShown,
+  ROW_MENU, rowMenuHeight, sessionId,
 } from "./logic.js";
+import { renderRowMenu } from "./menu.js";
 import { toolIcon } from "./tool-icon.js";
 
 const SH = "/bin/sh";
@@ -36,6 +39,11 @@ const stateDir = () => `${home()}/${STATE_REL}`;
 
 export default class ContextBoard extends View {
   init(_props, cx) {
+    if (props()?.rowMenu) {
+      this.handle = cx.focus_handle();
+      this.handle.focus();
+      return;
+    }
     this.panel = Boolean(props()?.panel) && !props()?.worker;
     if (props()?.worker) this.initWorker(cx);
     else if (this.panel) this.initPanel(cx);
@@ -43,6 +51,7 @@ export default class ContextBoard extends View {
   }
 
   render(cx) {
+    if (props()?.rowMenu) return renderRowMenu(this.handle);
     if (props()?.worker) return this.renderWorker(cx);
     return this.renderBoard(cx);
   }
@@ -246,6 +255,14 @@ export default class ContextBoard extends View {
     this.dismiss();
   }
 
+  // 세션 행 우클릭 메뉴. 세션을 아직 모르는 행(key 없음)에서는 열지 않는다.
+  openRowMenu(key, cx) {
+    const id = sessionId(key);
+    if (!id) return;
+    cx.stop_propagation();
+    openOverlay({ mod: ARG0, kind: "popup", at: "pointer", width: ROW_MENU.width, height: rowMenuHeight(), props: { rowMenu: { id } } });
+  }
+
   header(t, paused) {
     const panel = this.panel;
     const toggle = h_flex().id("ctx-toggle").h(FS.toggleH).px(8).gap(6).items_center().rounded(6).cursor_pointer()
@@ -302,6 +319,7 @@ export default class ContextBoard extends View {
       return v_flex().id(`ctx-w-${row.address}`).mx(FS.rowMx).px(panel ? 6 : 10).py(6).gap(2).rounded(7).cursor_pointer()
         .when(row.address === this.focusedAddress, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
+        .on_mouse_down("right", (_e, cx) => this.openRowMenu(row.key, cx))
         .on_click(() => {
           // 안쪽 요약 버튼의 클릭이 행까지 올라오면 이동하지 않는다.
           if (this.requestedAt && Date.now() - this.requestedAt < 300) return;
@@ -338,6 +356,7 @@ export default class ContextBoard extends View {
       return v_flex().id(`ctx-p-${row.address}`).mx(FS.rowMx).px(panel ? 6 : 10).py(6).gap(3).rounded(7).cursor_pointer()
         .when(row.address === this.focusedAddress, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
+        .on_mouse_down("right", (_e, cx) => this.openRowMenu(row.key, cx))
         .on_click(() => {
           if (this.requestedAt && Date.now() - this.requestedAt < 300) return;
           this.goTo(row.address);
@@ -366,6 +385,7 @@ export default class ContextBoard extends View {
       ...g.rows.map((rec) => v_flex().id(`ctx-r-${rec.key}`).mx(FS.rowMx).px(this.panel ? 6 : 10).py(6).gap(3).rounded(7).cursor_pointer()
         .when(rec.address === this.focusedAddress, (el) => el.bg(t.selected))
         .hover((s) => s.bg(t.hover))
+        .on_mouse_down("right", (_e, cx) => this.openRowMenu(rec.key, cx))
         .on_click(() => this.goTo(rec.address))
         .child(h_flex().gap(8).items_center()
           .child(toolIcon(rec.tool, FS.icon))

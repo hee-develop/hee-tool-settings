@@ -8,7 +8,7 @@ import {
   STATE_REL, MIN_GAP_MS, KEEP_DAYS, PAUSED_KEY, TICK_KEY, REQUEST_KEY,
   CLAUDE_TURNS_SCRIPT, CODEX_TURNS_SCRIPT, AGY_TURNS_SCRIPT, SUMMARIZE_SCRIPT, WRITE_SCRIPT, LIST_SCRIPT, PRUNE_SCRIPT,
   SUMMARY_SCHEMA, SYSTEM_PROMPT, USER_PROMPT,
-  parseTurns, buildDigest, parseSummary, detectTurnEnds, planRun, summaryFile, makeRecord, parseSummaries, invertRunning, waitingRows, workingRows, openGroups, isBlockShown,
+  parseTurns, buildDigest, parseSummary, detectTurnEnds, planRun, summaryFile, makeRecord, parseSummaries, invertRunning, waitingRows, workingRows, openGroups, isBlockShown, sessionId,
 } from "../mods/context-board/logic.js";
 
 const JQ = "/usr/bin/jq";
@@ -693,4 +693,10 @@ test("isBlockShown: id로 찾고, hidden·stack의 active를 따른다", () => {
   assert.equal(isBlockShown(tree(true, "context"), "context"), false);
   assert.equal(isBlockShown(tree(false, "files"), "context"), false);
   assert.equal(isBlockShown(tree(false, "files"), "context-worker"), true);
+});
+
+test("sessionId: 도구 접두어를 떼고, 세션을 모르는 행은 null", () => {
+  assert.equal(sessionId("claude:12345678-90ab"), "12345678-90ab");
+  assert.equal(sessionId("agy:a:b"), "a:b");
+  for (const key of [null, undefined, "", "claude", "claude:", ":abc"]) assert.equal(sessionId(key), null);
 });
