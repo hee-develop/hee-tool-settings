@@ -14,7 +14,7 @@ PR을 올리기 전에 지금 작업을 한 번 훑어보는 mod입니다. 오�
 
 ## 조작
 
-- 탭 바의 `PR` 버튼으로 패널을 열고 닫습니다. 패널은 Context 다음 버튼입니다.
+- 탭 바의 `PR` 버튼으로 패널을 열고 닫습니다. 패널은 Sessions 다음 버튼입니다.
 - 파일 행 클릭: diff 탭 열기(또는 기존 diff 탭 전환). 머리줄·diff 탭의 새로고침 버튼: 다시 읽기. `다시 만들기`: 현재 변경으로 본문을 새로 만들기.
 - 빈 상태 문구: git 저장소가 아님, 기준 브랜치 없음(또는 공통 조상 없음), 기준과 바뀐 것이 없음.
 
@@ -23,9 +23,9 @@ PR을 올리기 전에 지금 작업을 한 번 훑어보는 mod입니다. 오�
 - 패널이 보이게 되었을 때, 또는 다른 저장소로 옮겨 갔을 때 자동으로 만듭니다. 같은 저장소 안에서 폴더만 바뀌거나 감시로 목록이 갱신될 때는 만들지 않습니다.
 - 캐시의 `diffHash`가 지금과 같으면 호출하지 않고 저장한 초안을 씁니다. `diffHash`는 merge-base, `git diff <merge-base>` 출력(커밋하지 않은 변경 포함), 추적하지 않는 파일의 경로·크기·수정 시각으로 만든 sha256입니다.
 - 같은 저장소의 생성이 진행 중이면(shared `pr-preview.gen`, 150초 안) 다시 부르지 않습니다. 패널을 닫아도 진행 중인 호출은 끝까지 두고 결과를 캐시에 저장합니다. 실패하면 이유(claude 없음은 종료코드 127, 시간 초과 120초, 해석 실패 등)를 화면에 보여 주며, 캐시에는 저장하지 않습니다.
-- 호출: `claude -p ... --model sonnet --no-session-persistence --safe-mode --strict-mcp-config --system-prompt <...> --tools "" --output-format json --json-schema <...>`, 입력은 표준 입력입니다. `--safe-mode --strict-mcp-config --system-prompt`를 빼면 캐시 생성 토큰이 약 60배가 되므로(context-board와 같은 조합) 반드시 유지합니다.
+- 호출: `claude -p ... --model sonnet --no-session-persistence --safe-mode --strict-mcp-config --system-prompt <...> --tools "" --output-format json --json-schema <...>`, 입력은 표준 입력입니다. `--safe-mode --strict-mcp-config --system-prompt`를 빼면 캐시 생성 토큰이 약 60배가 되므로(hee-sidebar의 요약과 같은 조합) 반드시 유지합니다.
 - 입력 길이: diff 본문은 60,000자 예산입니다. 넘으면 파일 크기에 비례해 줄 단위로 잘라 잘렸다고 표시하고, 잠금 파일·생성물·바이너리(`package-lock.json`, `*.lock`, `dist/`, `*.min.js`, 이미지 등)는 stat만 보냅니다. 세션 발췌는 합계 20,000자입니다.
-- 세션 발췌: 작업 폴더(root)가 cwd와 정확히 같은 Claude Code·Codex·Antigravity CLI 세션 중, 기록 파일 수정 시각이 merge-base 커밋 시각 이후인 것 최근 3개에서 사용자 발화와 어시스턴트 텍스트를 뽑습니다. 발췌 스크립트는 `context-board/logic.js`에서 복사했습니다(mod 사이의 import가 안 되므로 `sessions.js` 앞부분에 출처를 적어 두었습니다). 고칠 때는 두 파일을 함께 봅니다.
+- 세션 발췌: 작업 폴더(root)가 cwd와 정확히 같은 Claude Code·Codex·Antigravity CLI 세션 중, 기록 파일 수정 시각이 merge-base 커밋 시각 이후인 것 최근 3개에서 사용자 발화와 어시스턴트 텍스트를 뽑습니다. 발췌 스크립트는 `hee-sidebar/summary.js`에서 복사했습니다(mod 사이의 import가 안 되므로 `sessions.js` 앞부분에 출처를 적어 두었습니다). 고칠 때는 두 파일을 함께 봅니다.
 - 저장소가 커서 diff를 불러오는 데 오래 걸리는 경우를 위해 git 읽기 명령은 `--no-optional-locks`, `core.fsmonitor=false`, `diff.noprefix=false`, `--no-ext-diff`, `--no-textconv`, `--no-color` 등으로 저장소 설정의 영향을 줄여 실행합니다.
 
 ## 성능과 개발 창에서 시험할 때

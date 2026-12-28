@@ -316,31 +316,10 @@
               },
               "children": [
                 {
-                  "id": "spaces",
+                  "id": "hee-sidebar",
                   "type": "block",
-                  "size": {
-                    "weight": 1
-                  },
-                  "min": 90,
                   "content": {
-                    "mod": "sheet-side",
-                    "props": {
-                      "part": "spaces"
-                    }
-                  }
-                },
-                {
-                  "id": "agents",
-                  "type": "block",
-                  "size": {
-                    "weight": 1
-                  },
-                  "min": 90,
-                  "content": {
-                    "mod": "sheet-side",
-                    "props": {
-                      "part": "agents"
-                    }
+                    "mod": "hee-sidebar"
                   }
                 }
               ]
@@ -356,19 +335,6 @@
                 "props": {
                   "part": "foot"
                 }
-              }
-            },
-            {
-              "id": "context-worker",
-              "type": "block",
-              "content": {
-                "mod": "context-board",
-                "props": {
-                  "worker": true
-                }
-              },
-              "size": {
-                "px": 0
               }
             }
           ]
@@ -479,17 +445,6 @@
                                 "mod": "ai-sessions",
                                 "props": {
                                   "bare": true
-                                }
-                              }
-                            },
-                            {
-                              "id": "context",
-                              "type": "block",
-                              "content": {
-                                "mod": "context-board",
-                                "props": {
-                                  "bare": true,
-                                  "panel": true
                                 }
                               }
                             },

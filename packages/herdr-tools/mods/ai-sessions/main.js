@@ -286,7 +286,7 @@ export default class AiSessions extends View {
     const shown = this.visibleNow();
     if (shown && !this.shown && !checking()) this.onShown(cx);
     this.shown = shown;
-    // 지금 보고 있는 터미널. 그 세션의 행은 배경을 강조한다(context-board와 같은 규칙).
+    // 지금 보고 있는 터미널. 그 세션의 행은 배경을 강조한다(hee-sidebar와 같은 규칙).
     this.focusedAddress = focused()?.terminal ?? null;
     const narrow = this.width < NARROW;
     const spaceList = spaces();

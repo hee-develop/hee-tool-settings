@@ -4,7 +4,8 @@ import { layout, layoutOptions, run, setShared, shared, window } from "herdr";
 export const SIDEBAR = { id: "sidebar" };
 export const DEFAULT_SIDEBAR_WIDTH = 268;
 export const expanded = width => typeof width === "number" && width >= 160;
-export const railWidth = () => window()?.platform === "macos" ? 76 : 44;
+// macOS에서는 접은 hee-sidebar 내용에 맞춘 58px(hee-sidebar/logic.js의 RAIL_MAC).
+export const railWidth = () => window()?.platform === "macos" ? 58 : 44;
 export const sidebarMode = () => layoutOptions().sidebar_button === "hide" ? "hide" : "rail";
 export const sidebarWidthKey = (name = shared("layout")) => JSON.stringify(["sidebar.width", name]);
 export const resizeSidebar = px => run("layout.resize", { ...SIDEBAR, px });

@@ -1,1 +1,0 @@
-{ "place": "none", "title": "맥락 보드", "overlay": { "kind": "popup", "at": "top", "offset": 40, "width": 720, "height": 0.7 }, "palette": [{ "title": "맥락 보드", "command": "mod.open", "args": { "name": "context-board" }, "words": "context 맥락 요약 세션" }] }
