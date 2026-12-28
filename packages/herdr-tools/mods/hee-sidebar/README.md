@@ -15,7 +15,7 @@
 
 ## 내 차례와 진행 중
 
-- `내 차례`는 입력 대기(`blocked`)와 끝남(`done`), `진행 중`은 작업 중(`working`)인 에이전트입니다. [context-board](../context-board/README.md)의 같은 이름 칸과 분류가 같습니다. `내 차례`는 입력 대기가 먼저이고 그 안에서 오래 기다린 순서, `진행 중`은 오래 진행한 순서입니다.
+- `내 차례`는 입력 대기(`blocked`)와 끝남(`done`), `진행 중`은 작업 중(`working`)인 에이전트입니다. `내 차례`는 입력 대기가 먼저이고 그 안에서 오래 기다린 순서, `진행 중`은 오래 진행한 순서입니다.
 - 다른 에이전트의 하위로 도는 것은 입력 대기일 때만 `내 차례`에 넣습니다.
 - 바로 가기이므로 아래 space 목록에서는 빠지지 않습니다. 행에는 space 이름이 함께 나오고, 누르면 그 터미널로 갑니다.
 - `내 차례` 머리줄의 `1 needs you`를 누를 때마다 다음 입력 대기 에이전트로 이동합니다.
@@ -32,17 +32,44 @@
 
 ## 상세(요약)
 
-- 에이전트 행 오른쪽 끝의 chevron을 누르면 [context-board](../context-board/README.md)의 worker에 요약을 요청합니다. 자동 요약이 꺼져 있어도 만듭니다.
+- 에이전트 행 오른쪽 끝의 chevron을 누르면 그 세션(Claude Code, Codex, Antigravity CLI `agy`)을 LLM으로 요약합니다. 요약은 펼칠 때와 새로고침을 누를 때만 만들고, 자동으로는 만들지 않습니다.
 - `N분 전 요약`과 새로고침 버튼 아래에 `질문`, `다음`, `한 일`, `목표`를 보여 줍니다. 빈 값은 생략합니다.
 - 만드는 동안에는 `요약하는 중…`이 나옵니다. 이전 요약이 있으면 먼저 보여 줍니다. 실패하면 사유 한 줄과 `다시 시도`가 나옵니다.
 - 여러 개를 동시에 펼칠 수 있습니다. 펼친 상태는 저장하지 않고, 펼쳐 둔 채로는 다시 요약하지 않습니다.
+- 요약 중에 행을 접거나 사이드바를 좁히거나 숨기거나 다른 space로 옮겨도 끝까지 만들어 저장합니다. 작업은 창마다 따로이고 앱을 끄면 사라집니다.
 - 다른 머신의 에이전트에는 상세 chevron이 없습니다. 요약은 이 컴퓨터의 세션 기록으로만 만들기 때문입니다.
-- 레이아웃에 `context-worker` 블록이 없으면 요약이 만들어지지 않습니다.
+- 요약은 `~/.local/state/hee-herdr-tools/context/<도구>-<세션 id>.json`에 세션마다 파일 하나로 저장합니다. 30일이 지난 파일은 시작할 때 지웁니다.
+
+## 사용량
+
+- 요약 한 번에 `claude -p`를 한 번 부릅니다. 호출 조합은 아래와 같고 한 번에 약 5초, 캐시 생성 토큰 약 6,600개를 씁니다.
+
+  ```sh
+  printf '%s' "$발췌" | claude -p "표준 입력의 세션 발췌를 요약하세요." --model haiku --no-session-persistence \
+    --safe-mode --strict-mcp-config --system-prompt "$SYS" --tools "" --output-format json --json-schema "$SCHEMA"
+  ```
+
+  `--safe-mode --strict-mcp-config --system-prompt`를 빼면 토큰이 약 60배로 늘어나므로 빼지 않습니다. 모델은 haiku이고 세션 기록은 남기지 않습니다(`--no-session-persistence`).
+- 세션 기록이 마지막 요약 때와 같으면(수정 시각 동일) 호출하지 않습니다.
+- 동시에 하나만 실행하고, 같은 세션의 요청은 큐에서 합칩니다.
+- 발췌는 처음 사용자 발화 3개와 마지막 12개 발화, 최대 12,000자이고 발화마다 앞 1,500자만 씁니다.
+- 요약 호출은 120초가 지나면 실패로 처리합니다.
+
+## 개인정보
+
+- 발췌한 대화(사용자 발화와 에이전트 답변)는 `claude -p`를 통해 Anthropic으로 전송됩니다. Claude Code뿐 아니라 Codex와 agy 세션의 대화 발췌도 마찬가지입니다. 민감한 내용을 다루는 세션은 상세를 펼치지 마십시오.
+- 저장되는 요약에는 제목, 작업 폴더, 목표·한 일·다음·질문 문장이 들어 있어 로컬 파일로 남습니다.
+
+## 의존
+
+- macOS의 `/bin/sh`, `ps`, `find`, `stat`, `/usr/sbin/lsof`, `/usr/bin/jq`, `/usr/bin/sqlite3`.
+- 사용자 셸 PATH(또는 `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`)의 `claude` 명령.
+- 앱 홈의 도구 아이콘과 이 mod의 `refresh.svg`.
 
 ## 조작
 
 - 에이전트 행 클릭: 그 터미널로 이동합니다.
-- 에이전트 행 우클릭: `세션 ID 복사` 메뉴를 엽니다. 메뉴는 context-board의 worker가 열며, 세션을 확인하지 못한 행에서는 열리지 않습니다.
+- 에이전트 행 우클릭: `세션 ID 복사` 메뉴를 엽니다. `claude --resume`·`codex resume`·`agy --conversation`에 넘기는 값을 클립보드에 복사합니다. 세션을 확인하지 못한 행에서는 열리지 않습니다.
 - space 행 클릭·우클릭·끌기: 기본 목록과 같습니다.
 
 ## Herdr를 올릴 때 비교할 것
@@ -62,7 +89,12 @@
 ## 구조
 
 - `logic.js`는 herdr·gpui에 의존하지 않는 판정(접기, 순서, `내 차례`·`진행 중` 분류, 상태 합산, 상세 화면 상태)입니다. `tests/hee-sidebar.test.js`가 검증합니다.
-- context-board와는 `shared`로만 대화합니다: `context-board.request`(요약 요청), `context-board.status`(주소별 진행 상태), `context-board.menu`(우클릭 메뉴 요청). 키 이름과 요약 파일 형식은 context-board의 `logic.js`에서 복사했고, 테스트가 두 쪽이 같은지 확인합니다.
+- 요약은 `summary.js`(발췌 스크립트, 파서, 저장 형식. herdr 의존 없음)와 `summarizer.js`(큐와 실행)가 만듭니다. `tests/hee-sidebar-summary.test.js`가 임시 HOME의 가짜 기록과 가짜 `claude`로 스크립트까지 돌려 검증합니다. 터미널과 세션을 잇는 부분은 `ai-sessions/logic.js`에서 복사했습니다.
+- 각 도구의 기록 위치
+  - Claude Code: `~/.claude/projects/<디렉터리>/<세션 id>.jsonl`. 사용자·에이전트 텍스트만 쓰고 도구 호출, 도구 결과, thinking, 사이드체인, 메타 줄, `<`로 시작하는 사용자 줄(명령 래퍼)은 뺍니다.
+  - Codex: `~/.codex/sessions/YYYY/MM/DD/rollout-...-<id>.jsonl`. `#`·`<`로 시작하는 사용자 본문(지침, 환경 정보)은 뺍니다.
+  - agy: `~/.gemini/antigravity-cli/conversation_summaries.db`. 세션 id가 UUID 형식일 때만 SQL에 넣습니다.
+- `menu.js`는 우클릭 메뉴입니다. mod가 자기 자신을 `props { rowMenu }`로 열어 그립니다.
 
 ## 라이선스
 

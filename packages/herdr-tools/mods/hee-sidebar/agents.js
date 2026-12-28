@@ -4,8 +4,8 @@
 
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, panes, spaces, hc, run, setShared, checking, window, layoutOptions } from "herdr";
-import { FONT, ROW, SUB_ROW, MENU_KEY, helpersFolded, isRemote } from "./logic.js";
+import { agents, panes, spaces, hc, run, checking, window, layoutOptions } from "herdr";
+import { FONT, ROW, SUB_ROW, helpersFolded, isRemote } from "./logic.js";
 
 // Keep the same title rules as the shipped Agents list.
 const clean = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
@@ -80,8 +80,10 @@ function helperChoices() {
 const saveHelperChoices = choices => localStorage.setItem("helpers.folded", JSON.stringify(choices));
 
 export class AgentRows {
-  constructor(cx, persist) {
+  // openMenu(address, cx): 세션 ID 복사 메뉴.
+  constructor(cx, persist, openMenu) {
     this.persist = persist;
+    this.openMenu = openMenu;
     this.pendingPins = new Map();
     this.writingPins = new Set();
     try { this.changed = JSON.parse(localStorage.getItem("agents.changed") ?? "{}"); }
@@ -211,7 +213,7 @@ export class AgentRows {
         else if (this.hovered === key) this.hovered = null;
         cx.notify();
       })
-      .on_mouse_down("right", () => { if (a && !isRemote(a.address)) setShared(MENU_KEY, { address: a.address, at: Date.now() }); })
+      .on_mouse_down("right", (_e, cx) => { if (a && !isRemote(a.address)) this.openMenu(a.address, cx); })
       .on_click(open);
   }
 

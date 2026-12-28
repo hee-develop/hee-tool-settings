@@ -5,9 +5,11 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { agents, checking, focused, keys, layout, panes, run, settings, spaces, terminals, setAgentOrder, theme, window } from "herdr";
+import { agents, checking, focused, keys, layout, panes, props, run, settings, spaces, terminals, setAgentOrder, theme, window } from "herdr";
 import { AgentRows, appIcon, labelsFor } from "./agents.js";
 import { Details } from "./detail.js";
+import { renderRowMenu } from "./menu.js";
+import { Summarizer } from "./summarizer.js";
 import { helperTrees, partition, spaceRows, screenOrder, spacePaint, railAgents, railMetrics, turnSections, turnLayout, dragHeight, savedHeights, railSnap, FONT, HEAD, LINE, HANDLE, SEARCH_ROW, SPACES_HEADING, nextBlocked, isRemote } from "./logic.js";
 import { formatShortcut, icon } from "./shortcut.js";
 import { SpaceList } from "./spaces.js";
@@ -22,10 +24,18 @@ function savedSet(key) {
 
 export default class HeeSidebar extends View {
   init(_props, cx) {
+    // 세션 ID 복사 메뉴로 열린 것이면 목록을 준비하지 않는다.
+    if (props()?.rowMenu) {
+      this.handle = cx.focus_handle();
+      this.handle.focus();
+      return;
+    }
     const persist = !checking();
+    this.summarizer = new Summarizer();
+    if (persist) this.summarizer.prune(cx);
     this.spaces = new SpaceList(cx, persist);
-    this.agents = new AgentRows(cx, persist);
-    this.details = new Details();
+    this.agents = new AgentRows(cx, persist, (address, cx) => this.summarizer.openMenu(address, cx));
+    this.details = new Details(this.summarizer);
     this.scroll = ScrollHandle.new();
     this.folded = savedSet("spaces.folded"); // 에이전트를 접은 space
     this.turnsFolded = savedSet("turns.folded"); // 접은 묶음("waiting", "working")
@@ -189,6 +199,7 @@ export default class HeeSidebar extends View {
   }
 
   render(cx) {
+    if (props()?.rowMenu) return renderRowMenu(this.handle);
     const t = theme();
     const mac = window()?.platform === "macos";
     const width = findNode(layout(), SIDEBAR.id)?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;

@@ -27,10 +27,6 @@
 <td>오른쪽 패널의 Sessions 탭: Claude Code·Codex·Antigravity 세션 목록과 바로 열기(실행 중이면 이동)</td>
 </tr>
 <tr>
-<td nowrap><img src="docs/icons/context-board.svg" width="16" height="16" alt=""> <a href="mods/context-board/README.md">context-board</a></td>
-<td>요청할 때 세션을 요약해 두고, 기다리는 세션과 열려 있는 세션을 한 화면에 보여 주는 맥락 보드 팝업</td>
-</tr>
-<tr>
 <td nowrap><img src="docs/icons/pr-preview.svg" width="16" height="16" alt=""> <a href="mods/pr-preview/README.md">pr-preview</a></td>
 <td>오른쪽 패널의 PR 탭: 브랜치의 PR 본문 초안(AI)과 변경 파일 목록을 보여 주고, 파일을 누르면 왼쪽 탭에 diff를 엽니다(커밋하지 않은 변경 포함)</td>
 </tr>
@@ -86,7 +82,7 @@ Herdr에 내장된 mod를 바탕으로 기능을 더한 파생물입니다. 라�
 <tr><th>이름</th><th>하는 일</th><th>원본</th></tr>
 <tr>
 <td nowrap><a href="mods/hee-sidebar/README.md">hee-sidebar</a></td>
-<td>Spaces와 Agents를 합친 사이드바 목록, <code>내 차례</code>·<code>진행 중</code> 바로 가기, 세션 요약 펼쳐 보기</td>
+<td>Spaces와 Agents를 합친 사이드바 목록, <code>내 차례</code>·<code>진행 중</code> 바로 가기, 세션 요약 펼쳐 보기(Claude Code·Codex·agy), 세션 ID 복사</td>
 <td>Herdr 내장 <code>sheet-side</code></td>
 </tr>
 <tr>

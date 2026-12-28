@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, notify, theme } from "herdr";
-import { ROW_MENU } from "./logic.js";
+import { ROW_MENU } from "./summary.js";
 
 // handle: 메뉴 인스턴스의 focus handle(Esc·Enter를 받는다).
 export function renderRowMenu(handle) {
@@ -21,9 +21,9 @@ export function renderRowMenu(handle) {
     else return;
     cx.stop_propagation();
   };
-  return v_flex().id("ctx-row-menu").track_focus(handle).on_key_down(onKey)
+  return v_flex().id("hee-row-menu").track_focus(handle).on_key_down(onKey)
     .p(ROW_MENU.pad).rounded(8).bg(t.popover).text_size(12)
-    .child(h_flex().id("ctx-copy-id").h(ROW_MENU.item).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
+    .child(h_flex().id("hee-copy-id").h(ROW_MENU.item).flex_none().px(8).gap(8).items_center().rounded(6).cursor_pointer()
       .text_color(t.foreground).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => copyId(cx))
       .child(div().flex_1().child("세션 ID 복사")));

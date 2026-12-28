@@ -342,7 +342,7 @@ printf '%s\n' "$3" > "$d/$h.json.tmp" && mv "$d/$h.json.tmp" "$d/$h.json"`;
 
 // sh -c DRAFT_SCRIPT pr-preview <입력> <시스템 프롬프트> <스키마> <사용자 프롬프트>
 // claude가 PATH에 없으면 종료코드 127. 입력은 표준 입력으로 넘긴다.
-// --safe-mode --strict-mcp-config --system-prompt 를 빼면 캐시 생성 토큰이 약 60배가 되므로 반드시 넣는다(context-board와 같은 조합).
+// --safe-mode --strict-mcp-config --system-prompt 를 빼면 캐시 생성 토큰이 약 60배가 되므로 반드시 넣는다(hee-sidebar의 요약과 같은 조합).
 // stderr(플러그인 경고 등)는 버리고 stdout(JSON 한 덩어리)만 낸다.
 export const DRAFT_SCRIPT = String.raw`PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin"
 export PATH

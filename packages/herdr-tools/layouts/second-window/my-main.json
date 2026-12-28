@@ -336,19 +336,6 @@
                   "part": "foot"
                 }
               }
-            },
-            {
-              "id": "context-worker",
-              "type": "block",
-              "content": {
-                "mod": "context-board",
-                "props": {
-                  "worker": true
-                }
-              },
-              "size": {
-                "px": 0
-              }
             }
           ]
         },

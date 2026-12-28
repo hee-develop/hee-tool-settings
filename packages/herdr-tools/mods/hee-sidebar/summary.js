@@ -1,8 +1,8 @@
-// context-board의 순수 로직: 세션 발췌 스크립트, 요약 호출 스크립트, 파서, 턴 종료 판정, 보드 행 구성. herdr·gpui 의존 없음.
+// 세션 요약의 순수 로직: 실행 중 세션 찾기, 세션 발췌 스크립트, 요약 호출 스크립트, 파서, 저장 형식. herdr·gpui 의존 없음.
 //
-// 스크립트는 모두 `sh -c SCRIPT context-board <인자...>` 로 실행합니다. 스크립트 문자열은 String.raw 로 쓰므로
+// 스크립트는 모두 `sh -c SCRIPT hee-sidebar <인자...>` 로 실행합니다. 스크립트 문자열은 String.raw 로 쓰므로
 // 셸의 `${...}`와 백틱은 쓰지 않습니다.
-// mod 사이의 import는 herdr-app check가 거부하므로(application directory 밖), 터미널 연결·space 선택·포맷터는
+// mod 사이의 import는 herdr-app check가 거부하므로(application directory 밖), 터미널 연결 부분은
 // ai-sessions/logic.js 에서 복사했습니다. 복사한 부분을 고칠 때는 두 파일을 함께 봅니다.
 
 // ---------------------------------------------------------------------------
@@ -10,37 +10,15 @@
 
 // 요약 저장 폴더(home() 기준). 파일 하나가 세션 하나입니다: <도구>-<세션 id>.json
 export const STATE_REL = ".local/state/hee-herdr-tools/context";
-// 같은 세션을 다시 요약하기까지 최소 간격.
-export const MIN_GAP_MS = 180000;
 // 이보다 오래된 요약 파일은 시작할 때 지웁니다.
 export const KEEP_DAYS = 30;
-
-// 자동 요약은 이 값이 true일 때만 켜집니다. 옛 키 context-board.paused는 읽지 않습니다(저장된 false가 자동 요약을 켜 두지 않게).
-export const AUTO_KEY = "context-board.auto";
-export const TICK_KEY = "context-board.tick";
-// 요약 요청: { <address>: 요청 시각 }. 요청하는 쪽(보드, hee-sidebar)이 withRequest로 더합니다.
-export const REQUEST_KEY = "context-board.request";
-// 진행 상태: { <address>: { state: "queued"|"running"|"done"|"failed", key, error, at } }. 요약 본문은 넣지 않고 key만 넣습니다.
-export const STATUS_KEY = "context-board.status";
-// 세션 ID 복사 메뉴 요청: { address, at }. worker가 세션을 찾으면 메뉴를 엽니다.
-export const MENU_KEY = "context-board.menu";
-// 이보다 오래된 요청·상태는 지웁니다.
-export const REQUEST_TTL_MS = 600000;
-export const STATUS_TTL_MS = 86400000;
 // 진행 중(queued·running) 상태가 이 시간 동안 갱신되지 않으면 중단된 것으로 봅니다(한 건은 길어야 3분쯤).
 export const STALE_MS = 240000;
 
 // ---------------------------------------------------------------------------
 // ai-sessions/logic.js 에서 복사한 부분
 
-// 도구 정의. icon은 앱 홈 기준 경로.
-export const TOOLS = [
-  { key: "claude", label: "Claude", icon: "icons/claude.svg" },
-  { key: "codex", label: "Codex", icon: "icons/codex.svg" },
-  { key: "agy", label: "agy", icon: "icons/antigravity.svg" },
-];
-
-// sh -c RUNNING_SCRIPT context-board <home>: 섹션 접두어로 나눈 한 번의 출력.
+// sh -c RUNNING_SCRIPT hee-sidebar <home>: 섹션 접두어로 나눈 한 번의 출력.
 //   "#ps": "pid ppid" 줄들, "#claude": ~/.claude/sessions/*.json 한 파일당 한 줄,
 //   "#lsof": 실행 중인 codex·agy 프로세스가 연 rollout 파일과 agy presence lock("p<pid>" 줄 뒤에 "n<경로>" 줄).
 export const RUNNING_SCRIPT = String.raw`home=$1
@@ -142,38 +120,6 @@ export function mapRunning(terminals, procs, ppid) {
     }
   }
   return result;
-}
-
-// 새 탭을 열 space: 로컬 space 중 folder가 세션 cwd와 같은 것, 없으면 cwd가 같은 pane의 탭이 속한 space.
-// 후보가 여럿이면 현재 활성 space 우선, 그다음 첫 번째. 없으면 null.
-export function pickSpace(spaces, panes, cwd) {
-  if (!cwd) return null;
-  const want = normPath(cwd);
-  const local = (spaces ?? []).filter((s) => s.machine == null);
-  const found = local.filter((s) => normPath(s.folder) === want);
-  for (const p of panes ?? []) {
-    if (!p.cwd || normPath(p.cwd) !== want) continue;
-    const s = local.find((sp) => sp.tabs?.some((tab) => tab.id === p.tab));
-    if (s && !found.includes(s)) found.push(s);
-  }
-  return found.find((s) => s.active) ?? found[0] ?? null;
-}
-
-// 경과 시간(ms) -> "<1m", "42m", "5h", "3d".
-export function fmtAge(ms) {
-  const minutes = Math.floor(Math.max(0, ms) / 60000);
-  if (minutes < 1) return "<1m";
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
-// 폴더 표시: 홈이면 "~", 그 외에는 마지막 폴더 이름. cwd가 없으면 "".
-export function folderLabel(cwd, home) {
-  if (!cwd) return "";
-  const p = normPath(cwd);
-  if (p === normPath(home)) return "~";
-  return p === "/" ? "/" : p.replace(/^.*\//, "");
 }
 
 // file:// URI -> 경로. 아니면 null. (agy의 workspace_uris용)
@@ -399,7 +345,7 @@ export const SYSTEM_PROMPT = [
 
 export const USER_PROMPT = "표준 입력의 세션 발췌를 요약하세요.";
 
-// sh -c SUMMARIZE_SCRIPT context-board <발췌> <시스템 프롬프트> <스키마> <사용자 프롬프트>
+// sh -c SUMMARIZE_SCRIPT hee-sidebar <발췌> <시스템 프롬프트> <스키마> <사용자 프롬프트>
 // claude가 PATH에 없으면 종료코드 127. 발췌는 표준 입력으로 넘긴다.
 // --safe-mode --strict-mcp-config --system-prompt 를 빼면 캐시 생성 토큰이 약 60배가 되므로 반드시 넣는다.
 // stderr(플러그인 경고 등)는 버리고 stdout(JSON 한 덩어리)만 낸다.
@@ -425,70 +371,10 @@ export function parseSummary(stdout) {
 }
 
 // ---------------------------------------------------------------------------
-// 턴 종료 판정과 실행 계획
+// 실행 판단
 
-// 이전 상태(Map address -> status)와 지금 agents()를 비교한다.
-// working 이던 에이전트가 working 이 아니게 된 것만 ended 에 넣는다(처음 보는 에이전트와 사라진 에이전트는 제외).
-export function detectTurnEnds(prev, list) {
-  const next = new Map();
-  const ended = [];
-  for (const a of list ?? []) {
-    next.set(a.address, a.status);
-    if (prev?.get(a.address) === "working" && a.status !== "working") ended.push(a.address);
-  }
-  return { next, ended };
-}
-
-// last: 저장된 요약({ sourceMtime, summarizedAt }) 또는 null.
-// 기록이 그대로면 skip(force여도), force면 run, 마지막 요약이 minGapMs 안이면 남은 시간만큼 wait, 그 밖에는 run.
-export function planRun({ now, mtime, last, force = false, minGapMs = MIN_GAP_MS }) {
-  if (last && last.sourceMtime === mtime) return { action: "skip" };
-  if (force || !last) return { action: "run" };
-  const gap = now - last.summarizedAt;
-  if (gap < minGapMs) return { action: "wait", ms: minGapMs - gap };
-  return { action: "run" };
-}
-
-// ---------------------------------------------------------------------------
-// 요청과 상태
-
-// shared의 요청 값에서 살아 있는 항목만: { address: 시각 }.
-export function requestMap(value, now) {
-  const out = {};
-  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
-  for (const [address, at] of Object.entries(value)) {
-    if (Number.isFinite(at) && now - at < REQUEST_TTL_MS) out[address] = at;
-  }
-  return out;
-}
-
-export function withRequest(value, address, now) {
-  return { ...requestMap(value, now), [address]: now };
-}
-
-// 아직 처리하지 않은 요청의 [address, 시각]. seen: Map(address -> 마지막으로 처리한 시각).
-export function newRequests(value, seen, now) {
-  return Object.entries(requestMap(value, now)).filter(([address, at]) => seen.get(address) !== at);
-}
-
-export function withStatus(value, address, { state, key = null, error = null }, now) {
-  const out = {};
-  for (const [a, entry] of Object.entries(value && typeof value === "object" ? value : {})) {
-    if (now - entry?.at < STATUS_TTL_MS) out[a] = entry;
-  }
-  out[address] = { state, key, error, at: now };
-  return out;
-}
-
-// worker가 새로 시작했을 때: 진행 중으로 남은 항목은 이어지지 않으므로 실패로 바꾼 값. 바꿀 것이 없으면 null.
-export function interrupted(value, now) {
-  let out = null;
-  for (const [address, entry] of Object.entries(value && typeof value === "object" ? value : {})) {
-    if (entry?.state !== "queued" && entry?.state !== "running") continue;
-    out = withStatus(out ?? value, address, { state: "failed", key: entry.key, error: "요약이 중단되었습니다" }, now);
-  }
-  return out;
-}
+// 마지막 요약({ sourceMtime }) 뒤로 세션 기록이 바뀌지 않았으면 다시 요약하지 않는다.
+export const needsRun = (last, mtime) => !last || last.sourceMtime !== mtime;
 
 // SUMMARIZE_SCRIPT가 요약을 내지 못한 이유. code는 종료코드(실행 자체가 실패했으면 null).
 export function summarizeError(code, elapsedMs, timeoutMs) {
@@ -507,22 +393,12 @@ export function summaryFile(dir, tool, id) {
   return `${dir}/${tool}-${id}.json`;
 }
 
-// sh -c WRITE_SCRIPT context-board <파일> <JSON 한 줄>: 폴더를 만들고 <파일>.tmp 에 쓴 뒤 mv.
+// sh -c WRITE_SCRIPT hee-sidebar <파일> <JSON 한 줄>: 폴더를 만들고 <파일>.tmp 에 쓴 뒤 mv.
 export const WRITE_SCRIPT = String.raw`f=$1
 mkdir -p "$(dirname "$f")" || exit 1
 printf '%s\n' "$2" > "$f.tmp" && mv "$f.tmp" "$f"`;
 
-// sh -c LIST_SCRIPT context-board <폴더>: *.json 마다 내용을 한 줄씩(폴더가 없으면 빈 출력, 종료코드 0).
-export const LIST_SCRIPT = String.raw`d=$1
-[ -d "$d" ] || exit 0
-for f in "$d"/*.json; do
-  [ -f "$f" ] || continue
-  head -c 20000 "$f" | tr '\n' ' '
-  echo
-done
-exit 0`;
-
-// sh -c PRUNE_SCRIPT context-board <폴더> <일수>: 일수보다 오래된 *.json 과 남은 *.tmp 를 지운다.
+// sh -c PRUNE_SCRIPT hee-sidebar <폴더> <일수>: 일수보다 오래된 *.json 과 남은 *.tmp 를 지운다.
 // *.tmp 는 다른 창이 쓰는 중일 수 있어 10분 넘은 것만 지운다.
 export const PRUNE_SCRIPT = String.raw`d=$1
 days=$2
@@ -549,44 +425,28 @@ export function makeRecord({ tool, id, title, cwd, summary, sourceMtime, now }) 
   };
 }
 
-// LIST_SCRIPT 출력 -> 정규화된 레코드 배열. 깨진 줄과 필수 필드가 없는 줄은 버리고, 같은 key는 summarizedAt이 큰 것만 남긴다.
-export function parseSummaries(out) {
-  const byKey = new Map();
-  for (const line of String(out ?? "").split("\n")) {
-    if (!line.trim().startsWith("{")) continue;
-    let o;
-    try {
-      o = JSON.parse(line);
-    } catch (_e) {
-      continue;
-    }
-    if (!o || typeof o !== "object") continue;
-    if (typeof o.tool !== "string" || !o.tool || typeof o.id !== "string" || !o.id) continue;
-    if (!Number.isFinite(o.summarizedAt) || !Number.isFinite(o.sourceMtime)) continue;
-    const str = (v) => (typeof v === "string" ? v : "");
-    const rec = {
-      tool: o.tool,
-      id: o.id,
-      key: `${o.tool}:${o.id}`,
-      title: str(o.title),
-      cwd: typeof o.cwd === "string" && o.cwd ? o.cwd : null,
-      goal: str(o.goal),
-      done: str(o.done),
-      next: str(o.next),
-      ask: str(o.ask),
-      sourceMtime: o.sourceMtime,
-      summarizedAt: o.summarizedAt,
-    };
-    const old = byKey.get(rec.key);
-    if (!old || rec.summarizedAt > old.summarizedAt) byKey.set(rec.key, rec);
+// "도구:세션 ID" -> 요약 파일. 형식이 다르면 null.
+export function summaryPath(dir, key) {
+  const m = /^([a-z]+):([A-Za-z0-9-]+)$/.exec(typeof key === "string" ? key : "");
+  return m ? summaryFile(dir, m[1], m[2]) : null;
+}
+
+// 요약 파일 내용 -> { goal, done, next, ask, sourceMtime, summarizedAt } 또는 null.
+export function parseRecord(text) {
+  let o;
+  try {
+    o = JSON.parse(text);
+  } catch (_e) {
+    return null;
   }
-  return [...byKey.values()];
+  if (!o || typeof o !== "object" || !Number.isFinite(o.summarizedAt)) return null;
+  const str = (v) => (typeof v === "string" ? v : "");
+  return { goal: str(o.goal), done: str(o.done), next: str(o.next), ask: str(o.ask), sourceMtime: o.sourceMtime, summarizedAt: o.summarizedAt };
 }
 
 // ---------------------------------------------------------------------------
-// 보드 행 구성
+// 세션 ID 복사 메뉴
 
-// 행 우클릭 메뉴 치수(ai-sessions의 ROW_MENU와 같다).
 export const ROW_MENU = { width: 160, pad: 5, item: 28 };
 export function rowMenuHeight() { return ROW_MENU.pad * 2 + ROW_MENU.item; }
 
@@ -601,84 +461,6 @@ export function invertRunning(runningMap) {
   const out = new Map();
   for (const [key, address] of runningMap ?? []) if (!out.has(address)) out.set(address, key);
   return out;
-}
-
-// 내 차례(blocked·done) 에이전트를 기다린 시간이 긴 순서(since 오름차순, null은 맨 뒤)로.
-// 행: { address, status, key|null, tool|null, title, spaceName, waitedMs|null, line }. line은 요약의 ask, 없으면 next, 요약이 없으면 "".
-export function waitingRows(agentList, keyByAddress, byKey, now) {
-  const rows = [];
-  for (const a of agentList ?? []) {
-    if (a.status !== "blocked" && a.status !== "done") continue;
-    const key = keyByAddress?.get(a.address) ?? null;
-    const rec = key ? byKey?.get(key) ?? null : null;
-    const i = key ? key.indexOf(":") : -1;
-    rows.push({
-      address: a.address,
-      status: a.status,
-      key,
-      tool: i > 0 ? key.slice(0, i) : null,
-      title: cleanTitle(rec?.title) || cleanTitle(a.title),
-      spaceName: a.space_name ?? "",
-      waitedMs: Number.isFinite(a.since) ? Math.max(0, now - a.since) : null,
-      line: rec ? rec.ask || rec.next || "" : "",
-      since: Number.isFinite(a.since) ? a.since : null,
-    });
-  }
-  rows.sort((x, y) => {
-    if (x.since == null && y.since == null) return x.address < y.address ? -1 : x.address > y.address ? 1 : 0;
-    if (x.since == null) return 1;
-    if (y.since == null) return -1;
-    return x.since - y.since || (x.address < y.address ? -1 : x.address > y.address ? 1 : 0);
-  });
-  return rows.map(({ since: _since, ...row }) => row);
-}
-
-// 진행 중(working) 에이전트를 오래 진행한 순서(since 오름차순, null은 맨 뒤, 동률은 address 순)로. 요약 레코드가 없어도 행이 나온다.
-// 행: { address, key|null, tool|null, title, spaceName, elapsedMs|null, rec|null }.
-export function workingRows(agentList, keyByAddress, byKey, now) {
-  const rows = [];
-  for (const a of agentList ?? []) {
-    if (a.status !== "working") continue;
-    const key = keyByAddress?.get(a.address) ?? null;
-    const rec = key ? byKey?.get(key) ?? null : null;
-    const i = key ? key.indexOf(":") : -1;
-    rows.push({
-      address: a.address,
-      key,
-      tool: i > 0 ? key.slice(0, i) : null,
-      title: cleanTitle(rec?.title) || cleanTitle(a.title),
-      spaceName: a.space_name ?? "",
-      elapsedMs: Number.isFinite(a.since) ? Math.max(0, now - a.since) : null,
-      rec,
-      since: Number.isFinite(a.since) ? a.since : null,
-    });
-  }
-  rows.sort((x, y) => {
-    if (x.since == null && y.since == null) return x.address < y.address ? -1 : x.address > y.address ? 1 : 0;
-    if (x.since == null) return 1;
-    if (y.since == null) return -1;
-    return x.since - y.since || (x.address < y.address ? -1 : x.address > y.address ? 1 : 0);
-  });
-  return rows.map(({ since: _since, ...row }) => row);
-}
-
-// 지금 Herdr 터미널에서 실행 중인 세션(addressByKey: Map key -> address)의 레코드만 남겨 groupOf(record, address)(문자열 라벨)로 묶는다.
-// exclude(address의 Set)에 든 터미널은 뺀다(없으면 빼지 않는다).
-// 그룹 안은 summarizedAt 최근순, 그룹끼리는 가장 최근 레코드 순. 행은 레코드 필드에 address를 더한 것. -> [{ label, rows }]
-export function openGroups(records, { addressByKey, groupOf, exclude }) {
-  const groups = new Map();
-  for (const r of records ?? []) {
-    const address = addressByKey?.get(r.key);
-    if (!address || exclude?.has(address)) continue;
-    const label = groupOf(r, address);
-    if (!groups.has(label)) groups.set(label, []);
-    groups.get(label).push({ ...r, address });
-  }
-  const list = [...groups].map(([label, rows]) => ({
-    label,
-    rows: rows.sort((a, b) => b.summarizedAt - a.summarizedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)),
-  }));
-  return list.sort((a, b) => b.rows[0].summarizedAt - a.rows[0].summarizedAt || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
 }
 
 // 도구별 발췌 스크립트.

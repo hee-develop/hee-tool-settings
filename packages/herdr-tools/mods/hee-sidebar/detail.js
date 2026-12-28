@@ -1,20 +1,19 @@
-// 에이전트 행 아래의 상세(요약). 펼칠 때만 context-board의 worker에 요약을 요청하고, worker가 알린 key의
-// 요약 파일을 읽어 보인다. 펼친 상태는 저장하지 않는다. 같은 에이전트가 여러 자리(내 차례·진행 중·space)에
-// 나오므로 펼침은 자리별로 갖고, 요청과 읽은 내용은 address로 함께 쓴다. 판정은 logic.js의 detailView가 한다.
+// 에이전트 행 아래의 상세(요약). 펼칠 때만 summarizer.js에 요약을 요청하고, 알려 준 key의 요약 파일을 읽어 보인다.
+// 펼친 상태는 저장하지 않는다. 같은 에이전트가 여러 자리(내 차례·진행 중·space)에 나오므로 펼침은 자리별로 갖고,
+// 요청과 읽은 내용은 address로 함께 쓴다. 판정은 logic.js의 detailView가 한다.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, home, readTextFile, setShared, shared } from "herdr";
-import { FONT, LINE, STATE_REL, REQUEST_KEY, STATUS_KEY, withRequest, summaryPath, parseRecord, summaryLines, agoLabel, detailView } from "./logic.js";
+import { checking, readTextFile } from "herdr";
+import { FONT, LINE, summaryLines, agoLabel, detailView } from "./logic.js";
+import { stateDir } from "./summarizer.js";
+import { summaryPath, parseRecord } from "./summary.js";
 
 export class Details {
-  constructor() {
+  constructor(summarizer) {
+    this.summarizer = summarizer;
     this.open = new Set(); // 펼친 "자리:address"
     this.loaded = new Map(); // address -> { seen, key, record, unreadable }
-  }
-
-  request(address) {
-    setShared(REQUEST_KEY, withRequest(shared(REQUEST_KEY), address, Date.now()));
   }
 
   isOpen(place, address) {
@@ -29,7 +28,7 @@ export class Details {
     const key = `${place}:${address}`;
     if (!this.open.delete(key)) {
       // 다른 자리에 이미 펼쳐져 있으면 다시 요청하지 않는다.
-      if (!this.openAnywhere(address)) this.request(address);
+      if (!this.openAnywhere(address)) this.summarizer.request(address, cx);
       this.open.add(key);
     }
     cx.notify();
@@ -50,7 +49,7 @@ export class Details {
     const record = entry && entry.key === key ? entry.record : null;
     entry = { seen, key, record, unreadable: false };
     this.loaded.set(address, entry);
-    const file = summaryPath(`${home()}/${STATE_REL}`, key);
+    const file = summaryPath(stateDir(), key);
     if (!file || checking()) return entry;
     cx.spawn(async (cx) => {
       let read = null;
@@ -68,14 +67,14 @@ export class Details {
 
   render(t, place, address, indent, cx) {
     const id = `${place}-${address}`;
-    const status = shared(STATUS_KEY)?.[address];
+    const status = this.summarizer.status(address);
     const { record, unreadable } = this.load(address, status, cx);
     const now = Date.now();
-    const view = detailView({ status, requestedAt: shared(REQUEST_KEY)?.[address], record, unreadable, now });
+    const view = detailView({ status, record, unreadable, now });
     const retry = (id, label, child) => h_flex().id(id).flex_none().h(20).px(4).items_center().justify_center().rounded(4)
       .text_color(t.dim).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
       .tooltip(label).accessibility_label(label)
-      .on_click(() => this.request(address))
+      .on_click((_e, cx) => this.summarizer.request(address, cx))
       .child(child);
     const note = text => div().text_size(FONT.small).line_height(LINE).text_color(t.dim).child(text);
     return v_flex().id(`detail-${id}`).flex_none().pl(indent).pr(6).pb(6).gap(2)
@@ -83,7 +82,7 @@ export class Details {
         .child(h_flex().items_center().justify_between().gap(6)
           .child(note(agoLabel(now - view.record.summarizedAt)))
           .when(!view.busy && !view.error, row => row.child(retry(`detail-refresh-${id}`, "다시 요약",
-            svg("mods/context-board/refresh.svg").size(12)))))
+            svg("mods/hee-sidebar/refresh.svg").size(12)))))
         .children(summaryLines(view.record).map(([label, text]) => h_flex().gap(6).items_start()
           .child(div().w(36).flex_none().text_size(FONT.small).line_height(LINE).text_color(t.dim).child(label))
           .child(div().flex_1().min_w(0).text_size(FONT.small).line_height(LINE)

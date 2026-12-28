@@ -1,6 +1,7 @@
-// hee-sidebar의 순수 로직: 목록 구성, 접기, 내 차례·진행 중, 묶음 높이와 크기 상수, 상태 합산, 다음 blocked 고르기, 상세 화면 판정. herdr·gpui 의존 없음.
-// mod 사이의 import는 herdr-app check가 거부하므로, 요약 파일·요청 형식은 context-board/logic.js 에서 복사했습니다.
-// 복사한 부분을 고칠 때는 두 파일을 함께 봅니다(tests/hee-sidebar.test.js가 둘이 같은지 확인합니다).
+// hee-sidebar의 순수 로직: 목록 구성, 접기, 내 차례·진행 중 분류, 상태 합산, 다음 blocked 고르기, 묶음 높이와 크기 상수, 상세 화면 판정.
+// herdr·gpui 의존 없음. 요약을 만드는 쪽의 순수 로직은 summary.js에 있다.
+
+import { STALE_MS } from "./summary.js";
 
 const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
 export const urgency = (status) => RANK[status] ?? 0;
@@ -96,7 +97,7 @@ export const railSnap = (previous, width, mac) =>
   (mac && width === STOCK_RAIL && (previous === undefined || previous >= 160) ? RAIL_MAC : null);
 
 // ---------------------------------------------------------------------------
-// 내 차례·진행 중. 분류는 context-board/logic.js 의 waitingRows·workingRows 와 같다(내 차례: blocked·done, 진행 중: working).
+// 내 차례(blocked·done)·진행 중(working).
 
 const bySince = (x, y) => (x.since ?? Infinity) - (y.since ?? Infinity) || (x.address < y.address ? -1 : x.address > y.address ? 1 : 0);
 
@@ -227,49 +228,6 @@ export function nextBlocked(list, focused, last) {
 }
 
 // ---------------------------------------------------------------------------
-// 요약(context-board에서 복사한 부분)
-
-export const STATE_REL = ".local/state/hee-herdr-tools/context";
-export const TICK_KEY = "context-board.tick";
-export const REQUEST_KEY = "context-board.request";
-export const STATUS_KEY = "context-board.status";
-export const MENU_KEY = "context-board.menu";
-export const REQUEST_TTL_MS = 600000;
-export const STALE_MS = 240000;
-
-export function requestMap(value, now) {
-  const out = {};
-  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
-  for (const [address, at] of Object.entries(value)) {
-    if (Number.isFinite(at) && now - at < REQUEST_TTL_MS) out[address] = at;
-  }
-  return out;
-}
-
-export function withRequest(value, address, now) {
-  return { ...requestMap(value, now), [address]: now };
-}
-
-// "도구:세션 ID" -> 요약 파일. 형식이 다르면 null.
-export function summaryPath(dir, key) {
-  const m = /^([a-z]+):([A-Za-z0-9-]+)$/.exec(typeof key === "string" ? key : "");
-  return m ? `${dir}/${m[1]}-${m[2]}.json` : null;
-}
-
-// 요약 파일 내용 -> { goal, done, next, ask, summarizedAt } 또는 null.
-export function parseRecord(text) {
-  let o;
-  try {
-    o = JSON.parse(text);
-  } catch (_e) {
-    return null;
-  }
-  if (!o || typeof o !== "object" || !Number.isFinite(o.summarizedAt)) return null;
-  const str = (v) => (typeof v === "string" ? v : "");
-  return { goal: str(o.goal), done: str(o.done), next: str(o.next), ask: str(o.ask), summarizedAt: o.summarizedAt };
-}
-
-// ---------------------------------------------------------------------------
 // 상세 영역
 
 // 급히 볼 것이 먼저다. 빈 값은 뺀다.
@@ -285,17 +243,13 @@ export function agoLabel(ms) {
 }
 
 // 펼친 상세에 보일 것.
-// status: shared의 진행 상태 항목, requestedAt: 내가 보낸 요청 시각, record: 읽은 요약(없으면 null),
-// unreadable: 상태가 done인데 파일을 읽지 못함.
+// status: summarizer의 진행 상태, record: 읽은 요약(없으면 null), unreadable: 상태가 done인데 파일을 읽지 못함.
 // 반환: { busy, error(없으면 null), record }. busy면 "요약하는 중…", error면 이유와 다시 시도. 옛 record는 어느 쪽이든 먼저 보인다.
-export function detailView({ status, requestedAt, record, unreadable, now }) {
-  // 요청이 상태보다 새로우면 worker가 아직 받기 전이다.
-  const waiting = Number.isFinite(requestedAt) && requestedAt > (status?.at ?? 0);
-  const at = waiting ? requestedAt : status?.at ?? 0;
-  const pending = waiting || status?.state === "queued" || status?.state === "running" || !status?.state;
-  const stale = pending && at > 0 && now - at >= STALE_MS;
+export function detailView({ status, record, unreadable, now }) {
+  const pending = status?.state === "queued" || status?.state === "running" || !status?.state;
+  const stale = pending && status?.at > 0 && now - status.at >= STALE_MS;
   let error = null;
-  if (stale) error = waiting || !status?.state ? "요약 작업이 응답하지 않습니다" : "요약이 중단되었습니다";
+  if (stale) error = "요약이 중단되었습니다";
   else if (!pending && status.state === "failed") error = status.error || "요약에 실패했습니다";
   else if (!pending && !record && unreadable) error = "요약 파일을 읽지 못했습니다";
   return { busy: !error && (pending || !record), error, record: record ?? null };

@@ -1,11 +1,11 @@
 // 세션 발췌: 이 mod가 PR 본문 초안에 넣을 에이전트 세션 맥락을 찾고 자른다. herdr·gpui 의존 없음.
 //
-// 아래 "context-board에서 복사한 부분"은 context-board/logic.js 의 세션 발췌 스크립트·parseTurns·buildDigest 와 보조 함수를
+// 아래 "hee-sidebar에서 복사한 부분"은 hee-sidebar/summary.js 의 세션 발췌 스크립트·parseTurns·buildDigest 와 보조 함수를
 // 그대로 가져온 것입니다(mod 사이의 import는 herdr-app check가 거부합니다). 복사한 부분을 고칠 때는 두 파일을 함께 봅니다.
 // 이 파일에서 새로 만든 것은 파일 맨 아래의 LIST_SCRIPT·parseCandidates·pickCandidates·fileUri 입니다.
 
 // ---------------------------------------------------------------------------
-// context-board에서 복사한 부분
+// hee-sidebar에서 복사한 부분
 
 // 제목·프롬프트를 한 줄로: 공백 덩어리를 하나로 줄이고 200자로 자른다.
 export function cleanTitle(s) {

@@ -5,23 +5,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  STATE_REL, MIN_GAP_MS, KEEP_DAYS, AUTO_KEY, TICK_KEY, REQUEST_KEY, STATUS_KEY, MENU_KEY, REQUEST_TTL_MS, STATUS_TTL_MS,
-  requestMap, withRequest, newRequests, withStatus, interrupted, summarizeError,
-  CLAUDE_TURNS_SCRIPT, CODEX_TURNS_SCRIPT, AGY_TURNS_SCRIPT, SUMMARIZE_SCRIPT, WRITE_SCRIPT, LIST_SCRIPT, PRUNE_SCRIPT,
+  STATE_REL, KEEP_DAYS, STALE_MS,
+  CLAUDE_TURNS_SCRIPT, CODEX_TURNS_SCRIPT, AGY_TURNS_SCRIPT, SUMMARIZE_SCRIPT, WRITE_SCRIPT, PRUNE_SCRIPT,
   SUMMARY_SCHEMA, SYSTEM_PROMPT, USER_PROMPT,
-  parseTurns, buildDigest, parseSummary, detectTurnEnds, planRun, summaryFile, makeRecord, parseSummaries, invertRunning, waitingRows, workingRows, openGroups,  sessionId,
-} from "../mods/context-board/logic.js";
+  parseTurns, buildDigest, parseSummary, needsRun, summaryFile, summaryPath, makeRecord, parseRecord, invertRunning, sessionId, summarizeError,
+} from "../mods/hee-sidebar/summary.js";
 
 const JQ = "/usr/bin/jq";
 const SQLITE = "/usr/bin/sqlite3";
 const HAS_JQ = fs.existsSync(JQ);
 const HAS_SQLITE = fs.existsSync(SQLITE);
 
-const sh = (script, ...args) => execFileSync("/bin/sh", ["-c", script, "context-board", ...args], { encoding: "utf8", maxBuffer: 16 << 20 });
+const sh = (script, ...args) => execFileSync("/bin/sh", ["-c", script, "hee-sidebar", ...args], { encoding: "utf8", maxBuffer: 16 << 20 });
 const jl = (...objs) => objs.map((o) => (typeof o === "string" ? o : JSON.stringify(o))).join("\n") + "\n";
 
 function makeHome() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "context-board-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hee-sidebar-"));
   const write = (rel, text) => {
     const p = path.join(home, rel);
     fs.mkdirSync(path.dirname(p), { recursive: true });
@@ -392,7 +391,7 @@ test("SUMMARIZE_SCRIPT: 가짜 claude에 정해진 인자를 주고 발췌를 �
   try {
     const fake = fakeClaude(home, claudeOut());
     const digest = "[user] 첫 질문\n[assistant] 답변 '따옴표' $HOME `x`";
-    const r = spawnSync("/bin/sh", ["-c", SUMMARIZE_SCRIPT, "context-board", digest, "시스템 프롬프트", '{"type":"object"}', "사용자 프롬프트"], {
+    const r = spawnSync("/bin/sh", ["-c", SUMMARIZE_SCRIPT, "hee-sidebar", digest, "시스템 프롬프트", '{"type":"object"}', "사용자 프롬프트"], {
       encoding: "utf8", env: { PATH: `${fake.bin}:/usr/bin:/bin`, HOME: home },
     });
     assert.equal(r.status, 0);
@@ -415,7 +414,7 @@ test("SUMMARIZE_SCRIPT: HOME의 .local/bin 에 있는 claude도 찾는다(PATH�
     const fake = fakeClaude(home, claudeOut());
     fs.mkdirSync(path.join(home, ".local"), { recursive: true });
     fs.renameSync(fake.bin, path.join(home, ".local/bin"));
-    const r = spawnSync("/bin/sh", ["-c", SUMMARIZE_SCRIPT, "context-board", "d", "s", "{}", "u"], {
+    const r = spawnSync("/bin/sh", ["-c", SUMMARIZE_SCRIPT, "hee-sidebar", "d", "s", "{}", "u"], {
       encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: home },
     });
     assert.equal(r.status, 0);
@@ -426,7 +425,7 @@ test("SUMMARIZE_SCRIPT: HOME의 .local/bin 에 있는 claude도 찾는다(PATH�
 test("SUMMARIZE_SCRIPT: claude가 없으면 종료코드 127", () => {
   const { home, rm } = makeHome();
   try {
-    const r = spawnSync("/bin/sh", ["-c", SUMMARIZE_SCRIPT, "context-board", "d", "s", "{}", "u"], {
+    const r = spawnSync("/bin/sh", ["-c", SUMMARIZE_SCRIPT, "hee-sidebar", "d", "s", "{}", "u"], {
       encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: home },
     });
     assert.equal(r.status, 127);
@@ -435,45 +434,18 @@ test("SUMMARIZE_SCRIPT: claude가 없으면 종료코드 127", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 턴 종료 판정, 실행 계획
+// 실행 판단
 
-const ag = (address, status, extra = {}) => ({ address, status, title: `t-${address}`, space_name: "space", since: null, ...extra });
-
-test("detectTurnEnds: working에서 working이 아니게 된 것만", () => {
-  const prev = new Map([["t1", "working"], ["t2", "working"], ["t3", "idle"], ["t4", "working"], ["gone", "working"]]);
-  const list = [ag("t1", "idle"), ag("t2", "working"), ag("t3", "working"), ag("t4", "blocked"), ag("new", "done")];
-  const { next, ended } = detectTurnEnds(prev, list);
-  assert.deepEqual(ended, ["t1", "t4"]);
-  assert.deepEqual([...next], [["t1", "idle"], ["t2", "working"], ["t3", "working"], ["t4", "blocked"], ["new", "done"]]);
-  // 같은 스냅샷으로 다시 부르면 같은 전이를 두 번 내지 않는다.
-  assert.deepEqual(detectTurnEnds(next, list).ended, []);
-  assert.deepEqual(detectTurnEnds(new Map(), list).ended, []);
+test("needsRun: 요약이 없거나 기록이 바뀌었을 때만", () => {
+  assert.equal(needsRun(null, 500), true);
+  assert.equal(needsRun({ sourceMtime: 500 }, 500), false);
+  assert.equal(needsRun({ sourceMtime: 500 }, 600), true);
 });
 
-test("planRun: skip, run, wait 네 경로", () => {
-  const now = 1_000_000_000;
-  const last = { sourceMtime: 500, summarizedAt: now - 60000 };
-  // 기록이 그대로면 force여도 skip
-  assert.deepEqual(planRun({ now, mtime: 500, last }), { action: "skip" });
-  assert.deepEqual(planRun({ now, mtime: 500, last, force: true }), { action: "skip" });
-  // 기록이 바뀌었고 간격 안이면 wait(남은 시간)
-  assert.deepEqual(planRun({ now, mtime: 600, last }), { action: "wait", ms: MIN_GAP_MS - 60000 });
-  // force면 run
-  assert.deepEqual(planRun({ now, mtime: 600, last, force: true }), { action: "run" });
-  // 간격이 지났으면 run
-  assert.deepEqual(planRun({ now, mtime: 600, last: { sourceMtime: 500, summarizedAt: now - MIN_GAP_MS } }), { action: "run" });
-  // 요약이 없으면 run
-  assert.deepEqual(planRun({ now, mtime: 600, last: null }), { action: "run" });
-  // minGapMs 지정
-  assert.deepEqual(planRun({ now, mtime: 600, last, minGapMs: 1000 }), { action: "run" });
-});
-
-test("상수", () => {
+test("상수: 저장 위치와 보관 기간은 그대로", () => {
   assert.equal(STATE_REL, ".local/state/hee-herdr-tools/context");
-  assert.equal(MIN_GAP_MS, 180000);
   assert.equal(KEEP_DAYS, 30);
-  assert.deepEqual([AUTO_KEY, TICK_KEY, REQUEST_KEY, STATUS_KEY, MENU_KEY],
-    ["context-board.auto", "context-board.tick", "context-board.request", "context-board.status", "context-board.menu"]);
+  assert.equal(STALE_MS, 240000);
 });
 
 // ---------------------------------------------------------------------------
@@ -485,53 +457,27 @@ test("summaryFile: 도구-id.json, 위험한 id는 null", () => {
   assert.equal(summaryFile("/d", "../x", "id"), null);
 });
 
-test("WRITE_SCRIPT, LIST_SCRIPT, parseSummaries: 왕복", () => {
+test("summaryPath: 도구:id -> 파일, 형식이 다르면 null", () => {
+  assert.equal(summaryPath("/x", "claude:ab-1"), "/x/claude-ab-1.json");
+  for (const key of ["claude:../a", "claude", "", null]) assert.equal(summaryPath("/x", key), null);
+});
+
+test("WRITE_SCRIPT, parseRecord: 왕복(파일 형식은 그대로)", () => {
   const { home, rm } = makeHome();
   try {
     const dir = path.join(home, STATE_REL);
-    const s = { goal: "목표", done: "한 일", next: "다음", ask: "" };
-    const a = makeRecord({ tool: "claude", id: ID(1), title: "제목 A", cwd: "/Users/x/proj/", summary: s, sourceMtime: 100, now: 1000 });
-    const b = makeRecord({ tool: "codex", id: ID(2), title: "제목 B", cwd: null, summary: { ...s, ask: "묻는 것\n줄바꿈" }, sourceMtime: 200, now: 2000 });
+    const summary = { goal: "목표", done: "한 일", next: "다음", ask: "묻는 것\n줄바꿈" };
+    const a = makeRecord({ tool: "claude", id: ID(1), title: "제목 A", cwd: "/Users/x/proj/", summary, sourceMtime: 100, now: 1000 });
     assert.deepEqual(a, {
-      tool: "claude", id: ID(1), key: `claude:${ID(1)}`, title: "제목 A", cwd: "/Users/x/proj", goal: "목표", done: "한 일", next: "다음", ask: "",
-      sourceMtime: 100, summarizedAt: 1000,
+      tool: "claude", id: ID(1), key: `claude:${ID(1)}`, title: "제목 A", cwd: "/Users/x/proj", ...summary, sourceMtime: 100, summarizedAt: 1000,
     });
     // 폴더가 없어도 만든다. 임시 파일은 남지 않는다.
     sh(WRITE_SCRIPT, summaryFile(dir, a.tool, a.id), JSON.stringify(a));
-    sh(WRITE_SCRIPT, summaryFile(dir, b.tool, b.id), JSON.stringify(b));
-    assert.deepEqual(fs.readdirSync(dir).sort(), [`claude-${ID(1)}.json`, `codex-${ID(2)}.json`]);
-    // 같은 key를 더 최근 요약으로 덮어쓴다.
-    const a2 = { ...a, goal: "새 목표", summarizedAt: 3000 };
-    sh(WRITE_SCRIPT, summaryFile(dir, a.tool, a.id), JSON.stringify(a2));
-    // 깨진 파일과 필수 필드 없는 파일
-    fs.writeFileSync(path.join(dir, "bad.json"), "{깨짐");
-    fs.writeFileSync(path.join(dir, "partial.json"), JSON.stringify({ tool: "claude", id: "x" }));
-    fs.writeFileSync(path.join(dir, "empty.json"), "");
-    const list = parseSummaries(sh(LIST_SCRIPT, dir));
-    assert.deepEqual(list.map((r) => r.key).sort(), [a.key, b.key].sort());
-    assert.equal(list.find((r) => r.key === a.key).goal, "새 목표");
-    assert.equal(list.find((r) => r.key === b.key).ask, "묻는 것\n줄바꿈");
-    // 폴더가 없으면 빈 출력
-    assert.equal(sh(LIST_SCRIPT, path.join(home, "none")), "");
+    assert.deepEqual(fs.readdirSync(dir), [`claude-${ID(1)}.json`]);
+    assert.deepEqual(parseRecord(fs.readFileSync(summaryFile(dir, a.tool, a.id), "utf8")), { ...summary, sourceMtime: 100, summarizedAt: 1000 });
+    assert.equal(parseRecord("{깨짐"), null);
+    assert.equal(parseRecord("{}"), null);
   } finally { rm(); }
-});
-
-test("parseSummaries: 같은 key는 summarizedAt이 큰 것, 이상한 값은 정규화", () => {
-  const base = { tool: "claude", id: "a", sourceMtime: 1, goal: "g", done: "d", next: "n", ask: "" };
-  const out = [
-    JSON.stringify({ ...base, summarizedAt: 10, goal: "옛" }),
-    JSON.stringify({ ...base, summarizedAt: 30, goal: "최신" }),
-    JSON.stringify({ ...base, summarizedAt: 20, goal: "중간" }),
-    JSON.stringify({ ...base, id: "b", summarizedAt: 5, cwd: 5, title: null, ask: 7 }),
-    JSON.stringify({ ...base, id: "c", summarizedAt: "x" }),
-    "줄이 아님",
-  ].join("\n");
-  const list = parseSummaries(out);
-  assert.equal(list.length, 2);
-  assert.equal(list.find((r) => r.id === "a").goal, "최신");
-  const b = list.find((r) => r.id === "b");
-  assert.deepEqual([b.cwd, b.title, b.ask], [null, "", ""]);
-  assert.deepEqual(parseSummaries(undefined), []);
 });
 
 test("PRUNE_SCRIPT: 오래된 *.json과 남은 *.tmp만 지운다", () => {
@@ -561,7 +507,7 @@ test("PRUNE_SCRIPT: 오래된 *.json과 남은 *.tmp만 지운다", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 보드 행
+// 터미널 연결, 메뉴
 
 test("invertRunning: address -> key", () => {
   const m = invertRunning(new Map([["claude:a", "t1"], ["codex:b", "t2"], ["agy:c", "t1"]]));
@@ -569,127 +515,6 @@ test("invertRunning: address -> key", () => {
   assert.equal(m.get("t2"), "codex:b");
   assert.equal(m.size, 2);
   assert.equal(invertRunning(undefined).size, 0);
-});
-
-test("waitingRows: blocked·done만, 오래 기다린 순(since null은 맨 뒤), line은 ask > next > 빈 문자열", () => {
-  const now = 10_000_000;
-  const rec = (key, over) => ({ key, title: `요약 제목 ${key}`, goal: "g", done: "d", next: "다음 일", ask: "", ...over });
-  const byKey = new Map([
-    ["claude:a", rec("claude:a", { ask: "승인해 주세요" })],
-    ["codex:b", rec("codex:b")],
-    ["agy:d", rec("agy:d", { title: "", next: "" })],
-  ]);
-  const keyByAddress = new Map([["t1", "claude:a"], ["t2", "codex:b"], ["t4", "agy:d"], ["t5", "claude:zzz"]]);
-  const rows = waitingRows([
-    ag("t1", "blocked", { since: now - 5 * 60000, space_name: "web" }),
-    ag("t2", "done", { since: now - 90 * 60000 }),
-    ag("t3", "working", { since: now - 999 }),
-    ag("t4", "done", { since: null, title: "터미널 제목 4" }),
-    ag("t5", "blocked", { since: now - 1000, title: "터미널 제목 5" }),
-    ag("t6", "idle", { since: 1 }),
-    ag("t7", "blocked", { since: null, title: "키 없음" }),
-  ], keyByAddress, byKey, now);
-  assert.deepEqual(rows.map((r) => r.address), ["t2", "t1", "t5", "t4", "t7"]);
-  assert.deepEqual(rows[0], { address: "t2", status: "done", key: "codex:b", tool: "codex", title: "요약 제목 codex:b", spaceName: "space", waitedMs: 90 * 60000, line: "다음 일" });
-  assert.equal(rows[1].line, "승인해 주세요");
-  assert.equal(rows[1].spaceName, "web");
-  // 요약이 없으면 line은 빈 문자열이고 제목은 터미널 title
-  assert.deepEqual([rows[2].key, rows[2].title, rows[2].line, rows[2].waitedMs], ["claude:zzz", "터미널 제목 5", "", 1000]);
-  // 요약 제목이 비면 터미널 title, 요약에 ask·next가 모두 비면 ""
-  assert.deepEqual([rows[3].title, rows[3].line, rows[3].waitedMs], ["터미널 제목 4", "", null]);
-  assert.deepEqual([rows[4].key, rows[4].tool, rows[4].title], [null, null, "키 없음"]);
-  assert.deepEqual(waitingRows([], new Map(), new Map(), now), []);
-});
-
-test("workingRows: working만, 오래 진행한 순(since null은 맨 뒤, 동률은 address 순), rec 연결", () => {
-  const now = 10_000_000;
-  const rec = { key: "claude:a", title: "요약 제목", goal: "g", done: "d", next: "n", ask: "" };
-  const byKey = new Map([["claude:a", rec]]);
-  const keyByAddress = new Map([["t1", "claude:a"], ["t2", "codex:zzz"]]);
-  const rows = workingRows([
-    ag("t5", "working", { since: null, title: "키 없음 5" }),
-    ag("t1", "working", { since: now - 5 * 60000, space_name: "web" }),
-    ag("t2", "working", { since: now - 90 * 60000, title: "터미널 제목 2" }),
-    ag("t3", "blocked", { since: 1 }),
-    ag("t4", "idle", { since: 1 }),
-    ag("t6", "done", { since: 1 }),
-    ag("t7", "working", { since: now - 5 * 60000, title: "동률 7" }),
-    ag("t0", "working", { since: null, title: "키 없음 0" }),
-  ], keyByAddress, byKey, now);
-  assert.deepEqual(rows.map((r) => r.address), ["t2", "t1", "t7", "t0", "t5"]);
-  assert.deepEqual(rows[1], { address: "t1", key: "claude:a", tool: "claude", title: "요약 제목", spaceName: "web", elapsedMs: 5 * 60000, rec });
-  // 요약이 없으면 rec null, 제목은 터미널 title
-  assert.deepEqual([rows[0].key, rows[0].tool, rows[0].title, rows[0].rec, rows[0].elapsedMs], ["codex:zzz", "codex", "터미널 제목 2", null, 90 * 60000]);
-  // 키가 없으면 key·tool null, since null이면 elapsedMs null
-  assert.deepEqual([rows[3].key, rows[3].tool, rows[3].rec, rows[3].elapsedMs], [null, null, null, null]);
-  assert.deepEqual(workingRows([], new Map(), new Map(), now), []);
-  assert.deepEqual(workingRows(undefined, undefined, undefined, now), []);
-});
-
-test("openGroups: exclude에 든 터미널은 빠진다", () => {
-  const r = (key, at) => ({ key, cwd: null, summarizedAt: at, title: key });
-  const records = [r("claude:a", 1), r("claude:b", 2), r("codex:c", 3)];
-  const addressByKey = new Map([["claude:a", "t1"], ["claude:b", "t2"], ["codex:c", "t3"]]);
-  const groupOf = () => "g";
-  const groups = openGroups(records, { addressByKey, groupOf, exclude: new Set(["t2", "t3"]) });
-  assert.deepEqual(groups.map((g) => g.rows.map((x) => x.address)), [["t1"]]);
-  assert.deepEqual(openGroups(records, { addressByKey, groupOf, exclude: new Set(["t1", "t2", "t3"]) }), []);
-  // exclude가 없거나 비어 있으면 그대로
-  assert.equal(openGroups(records, { addressByKey, groupOf })[0].rows.length, 3);
-  assert.equal(openGroups(records, { addressByKey, groupOf, exclude: new Set() })[0].rows.length, 3);
-});
-
-test("openGroups: 실행 중인 세션만 남기고 address를 붙여 라벨로 묶는다", () => {
-  const r = (key, at, cwd) => ({ key, cwd, summarizedAt: at, title: key });
-  const records = [
-    r("claude:a", 500, "/Users/x/web"),
-    r("claude:b", 900, "/Users/x/app"),
-    r("codex:c", 700, "/Users/x/web"),
-    r("claude:closed", 9999, "/Users/x/web"), // 탭이 닫힌 세션: 빠진다
-    r("agy:d", 100, null),
-    r("codex:e", 800, "/Users/x/web"),
-  ];
-  const addressByKey = new Map([["claude:a", "t1"], ["claude:b", "t2"], ["codex:c", "t3"], ["agy:d", "t4"], ["codex:e", "t5"]]);
-  const seen = [];
-  const groups = openGroups(records, {
-    addressByKey,
-    groupOf: (rec, address) => { seen.push([rec.key, address]); return rec.cwd ? rec.cwd.replace(/^.*\//, "") : "기타"; },
-  });
-  assert.deepEqual(groups.map((g) => g.label), ["app", "web", "기타"]);
-  assert.deepEqual(groups[1].rows.map((x) => [x.key, x.address]), [["codex:e", "t5"], ["codex:c", "t3"], ["claude:a", "t1"]]);
-  assert.deepEqual(groups[0].rows.map((x) => x.address), ["t2"]);
-  assert.equal(groups[1].rows[0].title, "codex:e", "레코드 필드는 그대로");
-  assert.ok(!seen.some(([key]) => key === "claude:closed"));
-  assert.deepEqual(seen.find(([key]) => key === "claude:a"), ["claude:a", "t1"]);
-  // 그룹끼리는 가장 최근 레코드 순: 오래된 요약이어도 열려 있으면 보인다
-  const old = openGroups([r("claude:old", 1, "/Users/x/old")], { addressByKey: new Map([["claude:old", "t9"]]), groupOf: () => "old" });
-  assert.equal(old.length, 1);
-  // 빈 입력
-  assert.deepEqual(openGroups([], { addressByKey, groupOf: () => "x" }), []);
-  assert.deepEqual(openGroups(records, { addressByKey: new Map(), groupOf: () => "x" }), []);
-  assert.deepEqual(openGroups(undefined, { addressByKey: undefined, groupOf: () => "x" }), []);
-});
-
-test("요청: address별로 쌓이고 오래된 항목과 옛 형식은 버린다", () => {
-  const now = 10 * REQUEST_TTL_MS;
-  const a = withRequest(undefined, "t1", now - 10);
-  const b = withRequest(a, "t2", now);
-  assert.deepEqual(b, { t1: now - 10, t2: now });
-  assert.deepEqual(requestMap({ t1: now - REQUEST_TTL_MS, t2: now }, now), { t2: now });
-  assert.deepEqual(requestMap({ address: "t1", at: 5 }, now), {});
-  assert.deepEqual(newRequests(b, new Map([["t1", now - 10]]), now), [["t2", now]]);
-  // 같은 address를 다시 요청하면 새 요청이다.
-  assert.deepEqual(newRequests(withRequest(b, "t2", now + 1), new Map(Object.entries(b)), now + 1), [["t2", now + 1]]);
-});
-
-test("상태: key만 담고, 오래된 항목은 지우고, 중단된 것은 실패로", () => {
-  const now = 10 * STATUS_TTL_MS;
-  const old = { gone: { state: "done", key: "claude:a", error: null, at: now - STATUS_TTL_MS } };
-  const one = withStatus(old, "t1", { state: "running", key: "claude:b" }, now);
-  assert.deepEqual(one, { t1: { state: "running", key: "claude:b", error: null, at: now } });
-  assert.deepEqual(interrupted(one, now + 1).t1, { state: "failed", key: "claude:b", error: "요약이 중단되었습니다", at: now + 1 });
-  assert.equal(interrupted(withStatus(one, "t1", { state: "done", key: "claude:b" }, now), now), null);
-  assert.equal(interrupted(undefined, now), null);
 });
 
 test("summarizeError: claude 없음, 시간 초과, 그 밖", () => {
