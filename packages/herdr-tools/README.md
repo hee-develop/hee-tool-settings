@@ -28,7 +28,7 @@
 </tr>
 <tr>
 <td nowrap><img src="docs/icons/context-board.svg" width="16" height="16" alt=""> <a href="mods/context-board/README.md">context-board</a></td>
-<td>에이전트 턴이 끝날 때 세션을 요약해 두고, 기다리는 세션과 열려 있는 세션을 한 화면에 보여 주는 맥락 보드(우측 패널의 Context 탭과 팝업 둘 다)</td>
+<td>요청할 때 세션을 요약해 두고, 기다리는 세션과 열려 있는 세션을 한 화면에 보여 주는 맥락 보드 팝업</td>
 </tr>
 <tr>
 <td nowrap><img src="docs/icons/pr-preview.svg" width="16" height="16" alt=""> <a href="mods/pr-preview/README.md">pr-preview</a></td>
@@ -84,6 +84,11 @@ Herdr에 내장된 mod를 바탕으로 기능을 더한 파생물입니다. 라�
 
 <table>
 <tr><th>이름</th><th>하는 일</th><th>원본</th></tr>
+<tr>
+<td nowrap><a href="mods/hee-sidebar/README.md">hee-sidebar</a></td>
+<td>Spaces와 Agents를 합친 사이드바 목록, <code>내 차례</code>·<code>진행 중</code> 바로 가기, 세션 요약 펼쳐 보기</td>
+<td>Herdr 내장 <code>sheet-side</code></td>
+</tr>
 <tr>
 <td nowrap><img src="docs/icons/hee-tab-bar.svg" width="16" height="16" alt=""> <a href="mods/hee-tab-bar/README.md">hee-tab-bar</a></td>
 <td>터미널 제목을 따라가는 탭 바와 창 제어 버튼</td>

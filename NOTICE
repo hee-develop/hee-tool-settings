@@ -10,6 +10,14 @@ hee-tool-settings - third-party notices
    logic.js for testing.
    These derived files remain under the Apache License 2.0.
 
+   packages/herdr-tools/mods/hee-sidebar
+   Derived from the sheet-side mod bundled with Herdr (Herdr 0.1.20),
+   licensed under the Apache License, Version 2.0 (same license copy).
+   These files were modified. Changes include: the Spaces and Agents lists
+   merged into one, waiting/working shortcuts above it, session summaries under an agent row,
+   and moving pure logic into logic.js for testing.
+   These derived files remain under the Apache License 2.0.
+
 2. packages/herdr-tools/mods/git-graph
    Copied and modified from rabeeh-ta/herdr-git-graph (MIT License)
    https://github.com/rabeeh-ta/herdr-git-graph

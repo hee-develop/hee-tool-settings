@@ -496,7 +496,7 @@ export function fmtAgo(ms) {
 // 상태 문자 -> 사람이 읽는 말.
 export const STATUS_LABEL = { A: "추가", M: "수정", D: "삭제", R: "이름 변경" };
 
-// 레이아웃에서 블록이 지금 보이는가(숨겨진 패널, stack의 비활성 탭이면 false). context-board/logic.js의 isBlockShown과 같다.
+// 레이아웃에서 블록이 지금 보이는가(숨겨진 패널, stack의 비활성 탭이면 false).
 export function isBlockShown(node, blockId) {
   if (!node || typeof node !== "object" || node.hidden === true) return false;
   if (node.id === blockId) return true;

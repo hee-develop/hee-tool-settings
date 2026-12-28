@@ -15,9 +15,20 @@ export const MIN_GAP_MS = 180000;
 // 이보다 오래된 요약 파일은 시작할 때 지웁니다.
 export const KEEP_DAYS = 30;
 
-export const PAUSED_KEY = "context-board.paused";
+// 자동 요약은 이 값이 true일 때만 켜집니다. 옛 키 context-board.paused는 읽지 않습니다(저장된 false가 자동 요약을 켜 두지 않게).
+export const AUTO_KEY = "context-board.auto";
 export const TICK_KEY = "context-board.tick";
+// 요약 요청: { <address>: 요청 시각 }. 요청하는 쪽(보드, hee-sidebar)이 withRequest로 더합니다.
 export const REQUEST_KEY = "context-board.request";
+// 진행 상태: { <address>: { state: "queued"|"running"|"done"|"failed", key, error, at } }. 요약 본문은 넣지 않고 key만 넣습니다.
+export const STATUS_KEY = "context-board.status";
+// 세션 ID 복사 메뉴 요청: { address, at }. worker가 세션을 찾으면 메뉴를 엽니다.
+export const MENU_KEY = "context-board.menu";
+// 이보다 오래된 요청·상태는 지웁니다.
+export const REQUEST_TTL_MS = 600000;
+export const STATUS_TTL_MS = 86400000;
+// 진행 중(queued·running) 상태가 이 시간 동안 갱신되지 않으면 중단된 것으로 봅니다(한 건은 길어야 3분쯤).
+export const STALE_MS = 240000;
 
 // ---------------------------------------------------------------------------
 // ai-sessions/logic.js 에서 복사한 부분
@@ -439,6 +450,54 @@ export function planRun({ now, mtime, last, force = false, minGapMs = MIN_GAP_MS
 }
 
 // ---------------------------------------------------------------------------
+// 요청과 상태
+
+// shared의 요청 값에서 살아 있는 항목만: { address: 시각 }.
+export function requestMap(value, now) {
+  const out = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [address, at] of Object.entries(value)) {
+    if (Number.isFinite(at) && now - at < REQUEST_TTL_MS) out[address] = at;
+  }
+  return out;
+}
+
+export function withRequest(value, address, now) {
+  return { ...requestMap(value, now), [address]: now };
+}
+
+// 아직 처리하지 않은 요청의 [address, 시각]. seen: Map(address -> 마지막으로 처리한 시각).
+export function newRequests(value, seen, now) {
+  return Object.entries(requestMap(value, now)).filter(([address, at]) => seen.get(address) !== at);
+}
+
+export function withStatus(value, address, { state, key = null, error = null }, now) {
+  const out = {};
+  for (const [a, entry] of Object.entries(value && typeof value === "object" ? value : {})) {
+    if (now - entry?.at < STATUS_TTL_MS) out[a] = entry;
+  }
+  out[address] = { state, key, error, at: now };
+  return out;
+}
+
+// worker가 새로 시작했을 때: 진행 중으로 남은 항목은 이어지지 않으므로 실패로 바꾼 값. 바꿀 것이 없으면 null.
+export function interrupted(value, now) {
+  let out = null;
+  for (const [address, entry] of Object.entries(value && typeof value === "object" ? value : {})) {
+    if (entry?.state !== "queued" && entry?.state !== "running") continue;
+    out = withStatus(out ?? value, address, { state: "failed", key: entry.key, error: "요약이 중단되었습니다" }, now);
+  }
+  return out;
+}
+
+// SUMMARIZE_SCRIPT가 요약을 내지 못한 이유. code는 종료코드(실행 자체가 실패했으면 null).
+export function summarizeError(code, elapsedMs, timeoutMs) {
+  if (code === 127) return "claude 명령이 없습니다";
+  if (elapsedMs >= timeoutMs - 1000) return "요약 시간이 초과되었습니다";
+  return "요약에 실패했습니다";
+}
+
+// ---------------------------------------------------------------------------
 // 저장
 
 // <dir>/<도구>-<id>.json. id에 [A-Za-z0-9-] 밖의 글자가 있으면 null.
@@ -628,16 +687,3 @@ export const TURN_SCRIPTS = {
   codex: CODEX_TURNS_SCRIPT,
   agy: AGY_TURNS_SCRIPT,
 };
-
-// 레이아웃 트리에서 id가 blockId인 노드가 지금 보이는가(ai-sessions/logic.js의 isModShown과 같은 규칙이지만 mod 이름이 아니라 id로 찾는다).
-// hidden: true 노드 아래는 안 보이고, stack은 active id인 자식만(active가 없으면 첫 자식) 보이며, 그 밖의 row·column·block은 자식 모두가 보인다.
-export function isBlockShown(node, blockId) {
-  if (!node || typeof node !== "object" || node.hidden === true) return false;
-  if (node.id === blockId) return true;
-  const children = Array.isArray(node.children) ? node.children : [];
-  if (node.type === "stack") {
-    const shown = children.find((c) => c?.id === node.active) ?? children[0];
-    return isBlockShown(shown, blockId);
-  }
-  return children.some((c) => isBlockShown(c, blockId));
-}

@@ -5,10 +5,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  STATE_REL, MIN_GAP_MS, KEEP_DAYS, PAUSED_KEY, TICK_KEY, REQUEST_KEY,
+  STATE_REL, MIN_GAP_MS, KEEP_DAYS, AUTO_KEY, TICK_KEY, REQUEST_KEY, STATUS_KEY, MENU_KEY, REQUEST_TTL_MS, STATUS_TTL_MS,
+  requestMap, withRequest, newRequests, withStatus, interrupted, summarizeError,
   CLAUDE_TURNS_SCRIPT, CODEX_TURNS_SCRIPT, AGY_TURNS_SCRIPT, SUMMARIZE_SCRIPT, WRITE_SCRIPT, LIST_SCRIPT, PRUNE_SCRIPT,
   SUMMARY_SCHEMA, SYSTEM_PROMPT, USER_PROMPT,
-  parseTurns, buildDigest, parseSummary, detectTurnEnds, planRun, summaryFile, makeRecord, parseSummaries, invertRunning, waitingRows, workingRows, openGroups, isBlockShown, sessionId,
+  parseTurns, buildDigest, parseSummary, detectTurnEnds, planRun, summaryFile, makeRecord, parseSummaries, invertRunning, waitingRows, workingRows, openGroups,  sessionId,
 } from "../mods/context-board/logic.js";
 
 const JQ = "/usr/bin/jq";
@@ -471,7 +472,8 @@ test("상수", () => {
   assert.equal(STATE_REL, ".local/state/hee-herdr-tools/context");
   assert.equal(MIN_GAP_MS, 180000);
   assert.equal(KEEP_DAYS, 30);
-  assert.deepEqual([PAUSED_KEY, TICK_KEY, REQUEST_KEY], ["context-board.paused", "context-board.tick", "context-board.request"]);
+  assert.deepEqual([AUTO_KEY, TICK_KEY, REQUEST_KEY, STATUS_KEY, MENU_KEY],
+    ["context-board.auto", "context-board.tick", "context-board.request", "context-board.status", "context-board.menu"]);
 });
 
 // ---------------------------------------------------------------------------
@@ -668,31 +670,32 @@ test("openGroups: 실행 중인 세션만 남기고 address를 붙여 라벨로 
   assert.deepEqual(openGroups(undefined, { addressByKey: undefined, groupOf: () => "x" }), []);
 });
 
-test("isBlockShown: id로 찾고, hidden·stack의 active를 따른다", () => {
-  const stack = (active, ...ids) => ({ id: "body", type: "stack", ...(active ? { active } : {}), children: ids.map((id) => ({ id, type: "block", content: { mod: "m" } })) });
-  // 단순 block
-  assert.equal(isBlockShown({ id: "context", type: "block" }, "context"), true);
-  assert.equal(isBlockShown({ id: "context", type: "block", hidden: true }, "context"), false);
-  // stack: active 자식만 보인다
-  assert.equal(isBlockShown(stack("context", "files", "context"), "context"), true);
-  assert.equal(isBlockShown(stack("files", "files", "context"), "context"), false);
-  // active가 없으면(또는 없는 id면) 첫 자식
-  assert.equal(isBlockShown(stack(null, "context", "files"), "context"), true);
-  assert.equal(isBlockShown(stack(null, "files", "context"), "context"), false);
-  assert.equal(isBlockShown(stack("nope", "context", "files"), "context"), true);
-  // id가 없는 레이아웃, 빈 값
-  assert.equal(isBlockShown(stack("files", "files"), "context"), false);
-  assert.equal(isBlockShown(null, "context"), false);
-  assert.equal(isBlockShown(undefined, "context"), false);
-  // 중첩: hidden 패널 안이면 안 보이고, 보이는 패널의 stack active면 보인다. mod 이름이 같은 worker 블록과 구분한다.
-  const tree = (hidden, active) => ({ id: "root", type: "column", children: [
-    { id: "context-worker", type: "block", content: { mod: "context-board" } },
-    { id: "work", type: "row", children: [{ id: "panel", type: "column", ...(hidden ? { hidden: true } : {}), children: [stack(active, "files", "context")] }] },
-  ] });
-  assert.equal(isBlockShown(tree(false, "context"), "context"), true);
-  assert.equal(isBlockShown(tree(true, "context"), "context"), false);
-  assert.equal(isBlockShown(tree(false, "files"), "context"), false);
-  assert.equal(isBlockShown(tree(false, "files"), "context-worker"), true);
+test("요청: address별로 쌓이고 오래된 항목과 옛 형식은 버린다", () => {
+  const now = 10 * REQUEST_TTL_MS;
+  const a = withRequest(undefined, "t1", now - 10);
+  const b = withRequest(a, "t2", now);
+  assert.deepEqual(b, { t1: now - 10, t2: now });
+  assert.deepEqual(requestMap({ t1: now - REQUEST_TTL_MS, t2: now }, now), { t2: now });
+  assert.deepEqual(requestMap({ address: "t1", at: 5 }, now), {});
+  assert.deepEqual(newRequests(b, new Map([["t1", now - 10]]), now), [["t2", now]]);
+  // 같은 address를 다시 요청하면 새 요청이다.
+  assert.deepEqual(newRequests(withRequest(b, "t2", now + 1), new Map(Object.entries(b)), now + 1), [["t2", now + 1]]);
+});
+
+test("상태: key만 담고, 오래된 항목은 지우고, 중단된 것은 실패로", () => {
+  const now = 10 * STATUS_TTL_MS;
+  const old = { gone: { state: "done", key: "claude:a", error: null, at: now - STATUS_TTL_MS } };
+  const one = withStatus(old, "t1", { state: "running", key: "claude:b" }, now);
+  assert.deepEqual(one, { t1: { state: "running", key: "claude:b", error: null, at: now } });
+  assert.deepEqual(interrupted(one, now + 1).t1, { state: "failed", key: "claude:b", error: "요약이 중단되었습니다", at: now + 1 });
+  assert.equal(interrupted(withStatus(one, "t1", { state: "done", key: "claude:b" }, now), now), null);
+  assert.equal(interrupted(undefined, now), null);
+});
+
+test("summarizeError: claude 없음, 시간 초과, 그 밖", () => {
+  assert.equal(summarizeError(127, 10, 1000), "claude 명령이 없습니다");
+  assert.equal(summarizeError(null, 120000, 120000), "요약 시간이 초과되었습니다");
+  assert.equal(summarizeError(1, 10, 120000), "요약에 실패했습니다");
 });
 
 test("sessionId: 도구 접두어를 떼고, 세션을 모르는 행은 null", () => {
