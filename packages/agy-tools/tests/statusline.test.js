@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,6 +94,44 @@ test("5시간 쿼터 우선 선택과 모델 계열별 매칭(gemini/claude/3p) 
     },
   });
   assert.match(stripAnsi(other.stdout), /50% \/ ~2d/);
+});
+
+test("캐시 히트율을 마지막 요청 / 세션 누적으로 표시하고, 추가된 줄만 이어서 읽는다", { skip: !hasJq }, () => {
+  const home = mkdtempSync(join(tmpdir(), "agy-sl-hit-"));
+  try {
+    const transcript_path = join(home, "transcript.jsonl");
+    const step = (step_index, input_tokens, cache_read_tokens) =>
+      `${JSON.stringify({ step_index, type: "PLANNER_RESPONSE", input_tokens, cache_read_tokens })}\n`;
+    const show = (current_usage = null, extra = {}) => stripAnsi(runStatusline(
+      { conversation_id: "conv-1", transcript_path, context_window: { current_usage }, ...extra },
+      { env: { HOME: home } },
+    ).stdout).trim();
+    const last = { input_tokens: 5, cache_creation_input_tokens: 5, cache_read_input_tokens: 90 };
+
+    // 기록 파일이 아직 없을 때
+    assert.equal(show(), "");
+    assert.equal(show(last), "90% hit");
+
+    writeFileSync(transcript_path, `${JSON.stringify({ step_index: 0, type: "USER_INPUT" })}\n${step(1, 100, 0)}${step(2, 0, 100)}`);
+    assert.equal(show(), "- / 50% hit");
+    assert.equal(show(last), "90% / 50% hit");
+
+    // 같은 step 이 다시 기록돼도 한 번만 세고, 쓰는 중인 줄은 완성된 뒤에 센다
+    const next = step(3, 0, 200);
+    appendFileSync(transcript_path, step(2, 0, 100) + next.slice(0, 30));
+    assert.equal(show(), "- / 50% hit");
+    appendFileSync(transcript_path, next.slice(30));
+    assert.equal(show(), "- / 75% hit");
+
+    // 파일이 줄어들면 처음부터 다시 읽는다
+    writeFileSync(transcript_path, step(1, 80, 20));
+    assert.equal(show(), "- / 20% hit");
+
+    // 파일 이름으로 쓸 수 없는 대화 ID 는 누적을 생략한다
+    assert.equal(show(last, { conversation_id: "../x" }), "90% hit");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("vcs.branch가 없으면 git 저장소에서 브랜치를 조회한다", { skip: !hasJq || !hasGit }, () => {
