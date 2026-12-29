@@ -38,7 +38,7 @@ const EXPECTED = {
   "ㅁ효": "agy",
   "agy-n": "command agy --model gemini-4-neon-xhigh",
   "agy-c": "command agy --model gemini-4-carbon-high",
-  "agy-h": "command agy --model gemini-4-hydrogen-medium",
+  "agy-h": "command agy --model gemini-helium-medium",
 };
 
 const aliasLines = readFileSync(SRC, "utf8").split("\n").filter((l) => l.startsWith("alias "));
