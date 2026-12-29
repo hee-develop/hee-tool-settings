@@ -13,8 +13,8 @@ Antigravity CLI(`agy`) 하단 상태줄에 Git 브랜치, 컨텍스트 사용량
 | --- | --- | --- | --- |
 | 0 | heka 건강 경보 (선택) | `heka ✗ <요약>` (최대 28자, `heka 점검 필요: ` 접두어·쉼표 뒤 제외) | `${HEKA_VAULT:-$HOME/heka-vault}/store/health.line` (파일이 비어 있지 않을 때만 표시) |
 | 1 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `.vcs.branch`, 없으면 `git -C <cwd> rev-parse --abbrev-ref HEAD` |
-| 2 | 컨텍스트 사용량 | `<퍼센트>% [<크기>]` (예: `200000` -> `200K`, `1048576` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
-| 3 | 5시간 쿼터 | `<사용률>% [<남은시간>]` (`86400`초 이상은 `d`/`h`, 미만은 `m`) | `.quota` (`disabled` 제외, `-5h`/`_5h` 버킷 우선, `.model.display_name`에 따라 `gemini` -> `gemini-*`, `claude` -> `claude-*` 또는 `3p-*`, 기타 모델 -> `3p-*` 매칭 후 최저 잔여 비율 버킷 선택) |
+| 2 | 컨텍스트 사용량 | `<퍼센트>% @ <크기>` (예: `200000` -> `200K`, `1048576` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
+| 3 | 5시간 쿼터 | `<사용률>% / ~<남은시간>` (`86400`초 이상은 `d`/`h`, 미만은 `m`) | `.quota` (`disabled` 제외, `-5h`/`_5h` 버킷 우선, `.model.display_name`에 따라 `gemini` -> `gemini-*`, `claude` -> `claude-*` 또는 `3p-*`, 기타 모델 -> `3p-*` 매칭 후 최저 잔여 비율 버킷 선택) |
 
 ## 요구사항
 
