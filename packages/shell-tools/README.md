@@ -15,7 +15,7 @@ AI 도구(Claude Code, Antigravity CLI)용 zsh alias 모음입니다.
 | `ㅁ효` | `agy` (한글 자판 상태에서 `agy`를 친 것) |
 | `agy-n` | `command agy --model gemini-4-neon-xhigh` |
 | `agy-c` | `command agy --model gemini-4-carbon-high` |
-| `agy-h` | `command agy --model gemini-4-hydrogen-medium` |
+| `agy-h` | `command agy --model gemini-helium-medium` |
 
 ## 설치·상태 확인·역복사
 
