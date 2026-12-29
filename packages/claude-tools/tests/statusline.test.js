@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +106,58 @@ test("Git 브랜치 배지를 맨 앞에 표시하고 폴더명은 표시하지 
     assert.equal(out, " topic/demo  Opus 5.6 \n");
   } finally {
     rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+const usage = (input, write, read) => ({
+  input_tokens: input,
+  cache_creation_input_tokens: write,
+  cache_read_input_tokens: read,
+});
+
+const line = (id, u) => `${JSON.stringify({ type: "assistant", message: { id, usage: u } })}\n`;
+
+test("마지막 요청의 캐시 히트율을 표시하고, 값이 없으면 생략한다", { skip }, () => {
+  const show = (current_usage) => stripAnsi(runStatusline({ ...dir("a"), context_window: { current_usage } }));
+  assert.equal(show(usage(5, 5, 90)), " 90% hit \n");
+  assert.equal(show(usage(10, 90, 0)), " 0% hit \n");
+  assert.equal(show(null), "\n");
+  assert.equal(show(usage(0, 0, 0)), "\n");
+});
+
+test("세션 누적 히트율은 message.id 중복을 한 번만 세고 추가된 줄만 이어서 읽는다", { skip }, () => {
+  const tmp = mkdtempSync(join(tmpdir(), "claude-sl-hit-"));
+  try {
+    const transcript_path = join(tmp, "session.jsonl");
+    const state = join(tmp, ".claude", "state", "cache-hit", "session.txt");
+    const show = () => stripAnsi(runStatusline({ ...dir("a"), transcript_path }, { env: { HOME: tmp } })).trim();
+    writeFileSync(transcript_path, line("m1", usage(0, 100, 0)) + line("m1", usage(0, 100, 0)) + line("m2", usage(0, 0, 100)));
+    assert.equal(show(), "- / 50% hit");
+
+    // 이미 읽은 부분을 같은 길이로 바꿔도 값이 그대로면 다시 읽지 않은 것이다
+    const size = readFileSync(transcript_path).length;
+    writeFileSync(transcript_path, `${" ".repeat(size - 1)}\n`);
+    // m2가 경계를 넘어 반복돼도 한 번만 센다
+    appendFileSync(transcript_path, line("m2", usage(0, 0, 100)) + line("m3", usage(0, 0, 200)));
+    assert.equal(show(), "- / 75% hit");
+
+    // 쓰는 중인 줄은 완성된 뒤에 센다
+    const next = line("m4", usage(0, 400, 0));
+    appendFileSync(transcript_path, next.slice(0, 80));
+    assert.equal(show(), "- / 75% hit");
+    appendFileSync(transcript_path, next.slice(80));
+    assert.equal(show(), "- / 38% hit");
+
+    // 마지막 요청 값이 있으면 함께 표시한다
+    const both = runStatusline({ ...dir("a"), transcript_path, context_window: { current_usage: usage(5, 5, 90) } }, { env: { HOME: tmp } });
+    assert.equal(stripAnsi(both), " 90% / 38% hit \n");
+
+    // 파일이 줄어들면 처음부터 다시 읽는다
+    writeFileSync(transcript_path, line("n1", usage(0, 80, 20)));
+    assert.equal(show(), "- / 20% hit");
+    assert.equal(readFileSync(state, "utf8").split("\n")[1], "n1 20 100");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 });
 
