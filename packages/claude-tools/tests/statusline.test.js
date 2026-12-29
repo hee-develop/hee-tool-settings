@@ -61,7 +61,27 @@ test("모델(괄호 제거), effort, 컨텍스트, 5시간 한도 배지를 순�
   assert.match(big, /12% \[1M\]/);
 });
 
-test("CUSTOMED 배지는 CLAUDE_CONFIG_DIR이 기본값과 다를 때만 표시한다", { skip }, () => {
+test("커스텀 CLAUDE_CONFIG_DIR 배지는 이메일 ID를 표시하고 못 읽으면 CUSTOMED로 대체한다", { skip }, () => {
+  const withEmail = stripAnsi(runStatusline(dir("a"), {
+    setup: (home) => {
+      const other = join(home, "other");
+      mkdirSync(other, { recursive: true });
+      writeFileSync(join(other, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: EMAIL } }));
+    },
+    env: {},
+  }));
+  assert.ok(!withEmail.includes("CUSTOMED"));
+
+  const customDir = mkdtempSync(join(tmpdir(), "claude-sl-cfg-"));
+  try {
+    writeFileSync(join(customDir, ".claude.json"), JSON.stringify({ oauthAccount: { emailAddress: EMAIL } }));
+    const out = stripAnsi(runStatusline(dir("a"), { env: { CLAUDE_CONFIG_DIR: customDir } }));
+    assert.match(out, /^ test /);
+    assert.ok(!out.includes("CUSTOMED"));
+  } finally {
+    rmSync(customDir, { recursive: true, force: true });
+  }
+
   assert.match(stripAnsi(runStatusline(dir("a"), { env: { CLAUDE_CONFIG_DIR: "/workspace/other" } })), /^ CUSTOMED /);
   assert.ok(!runStatusline(dir("a")).includes("CUSTOMED"));
 });

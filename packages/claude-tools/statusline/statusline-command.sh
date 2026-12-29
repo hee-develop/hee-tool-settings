@@ -75,13 +75,19 @@ add_badge() {
   badge_width+=("${#label}")
 }
 
-# 0. CUSTOMED (CLAUDE_CONFIG_DIR 이 설정되어 있고 기본값 $HOME/.claude 와 다를 때만, 가장 좌측에 표시)
+# 0. 커스텀 설정 폴더 배지 (CLAUDE_CONFIG_DIR 이 설정되어 있고 기본값 $HOME/.claude 와 다를 때만, 가장 좌측에 표시)
+# 해당 설정 폴더의 .claude.json 에서 이메일 ID(@ 앞부분)를 읽어 표시하고, 못 읽으면 CUSTOMED 로 대체한다.
 # 밝은 보라 배경 + 진회색 굵은 글씨 (다른 배지의 핑크/초록/빨강/파랑/주황/청록과 구분)
 config_dir="${CLAUDE_CONFIG_DIR%/}"
 if [ -n "$config_dir" ] && [ "$config_dir" != "${HOME%/}/.claude" ]; then
+  custom_email=$(jq -r '.oauthAccount.emailAddress // empty' "$config_dir/.claude.json" 2>/dev/null)
+  custom_label="${custom_email%%@*}"
+  if [ -z "$custom_label" ]; then
+    custom_label="CUSTOMED"
+  fi
   add_badge \
-    "$(printf '\033[48;2;189;147;249;%s;1m %s \033[0m' "$FG_DARK" "CUSTOMED")" \
-    " CUSTOMED "
+    "$(printf '\033[48;2;189;147;249;%s;1m %s \033[0m' "$FG_DARK" "$custom_label")" \
+    " $custom_label "
 fi
 
 # 0-1. heka 건강 경보 (세션 시작 훅이 ~/heka-vault/store/health.line 에 쓴 문구가 있을 때만, 빨간 배경 + 흰 굵은 글씨)
