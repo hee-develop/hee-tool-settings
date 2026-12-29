@@ -6,7 +6,7 @@ Claude Code용 커스텀 상태줄(`statusline`) 스크립트 모음입니다.
 
 | 이름 | 하는 일 | 문서 |
 | --- | --- | --- |
-| `statusline` | Git 브랜치, 모델, effort, 컨텍스트 사용량, 5시간 사용 한도, 선택적 heka 건강 경보를 배지로 표시하고 `rate-limits.json` 캐시를 기록 | [statusline/README.md](statusline/README.md) |
+| `statusline` | Git 브랜치, 모델, effort, 컨텍스트 사용량, 캐시 히트율, 5시간 사용 한도, 선택적 heka 건강 경보를 배지로 표시하고 `rate-limits.json` 캐시를 기록 | [statusline/README.md](statusline/README.md) |
 
 ## 설치·상태 확인·역복사
 

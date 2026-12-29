@@ -6,7 +6,7 @@ Antigravity CLI(`agy`)용 커스텀 상태줄(`statusline`), 실시간 터미널
 
 | 이름 | 하는 일 | 문서 |
 | --- | --- | --- |
-| `statusline` | Git 브랜치, 컨텍스트 사용량, 5시간 쿼터, 선택적 heka 건강 경보를 배지로 표시 | [statusline/README.md](statusline/README.md) |
+| `statusline` | Git 브랜치, 컨텍스트 사용량, 캐시 히트율, 5시간 쿼터, 선택적 heka 건강 경보를 배지로 표시 | [statusline/README.md](statusline/README.md) |
 | `title` | `annotations/<conversation_id>.pbtxt` 기반 실시간 대화 제목을 OSC 1 탭 제목과 stdout으로 출력 | [title/README.md](title/README.md) |
 | `ko-title` | 턴이 끝났을 때 대화 제목에 한글이 없으면 한국어 제목을 만들어 바꾸는 Stop 훅 | [ko-title/README.md](ko-title/README.md) |
 

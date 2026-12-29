@@ -2,7 +2,7 @@
 
 # Antigravity CLI custom statusline (stack_with_default: true 전제)
 # 기본 statusline과 겹치는 항목(mode, model, effort)은 제외하고
-# Git 브랜치 / 컨텍스트 / 5시간 쿼터 (+ heka 경보)를 Claude 스타일 배지로 표시
+# Git 브랜치 / 컨텍스트 / 캐시 히트율 / 5시간 쿼터 (+ heka 경보)를 Claude 스타일 배지로 표시
 
 # Read JSON input from stdin
 input=$(cat)
@@ -15,6 +15,9 @@ quota_rem=""
 quota_reset=""
 vcs_branch=""
 term_width=""
+cache_hit=""
+transcript=""
+conv_id=""
 
 # Single jq invocation for performance
 JQ_BIN="${JQ_BIN:-$(command -v jq || echo /usr/bin/jq)}"
@@ -48,13 +51,20 @@ if [ -n "$input" ] && [ -x "$JQ_BIN" ]; then
 
     (.model.display_name // "") as $raw_model
     | pick_quota($raw_model) as $q
+    # 마지막 요청의 캐시 히트율(%). input_tokens 는 캐시에서 읽은 토큰을 뺀 값이다. 첫 응답 전에는 current_usage 가 null
+    | (.context_window.current_usage // {}) as $u
+    | ($u.cache_read_input_tokens // 0) as $read
+    | ($read + ($u.input_tokens // 0) + ($u.cache_creation_input_tokens // 0)) as $total
     | "cwd=" + ((.workspace.current_dir // .cwd // "") | @sh),
       "used_pct=" + ((if .context_window.used_percentage != null then (.context_window.used_percentage | tostring) else "" end) | @sh),
       "ctx_size=" + ((if (.context_window.context_window_size // 0) > 0 then (.context_window.context_window_size | tostring) else "" end) | @sh),
       "quota_rem=" + ((if $q != null then ($q.value.remaining_fraction | tostring) else "" end) | @sh),
       "quota_reset=" + ((if ($q != null and $q.value.reset_in_seconds != null) then ($q.value.reset_in_seconds | tostring) else "" end) | @sh),
       "vcs_branch=" + ((.vcs.branch // "") | @sh),
-      "term_width=" + ((if (.terminal_width // 0) > 0 then (.terminal_width | tostring) else "" end) | @sh)
+      "term_width=" + ((if (.terminal_width // 0) > 0 then (.terminal_width | tostring) else "" end) | @sh),
+      "cache_hit=" + ((if $total > 0 then ($read * 100 / $total | tostring) else "" end) | @sh),
+      "transcript=" + ((.transcript_path // "") | @sh),
+      "conv_id=" + ((.conversation_id // "") | @sh)
   ' <<< "$input" 2>/dev/null)
   if [ -n "$parsed" ]; then
     eval "$parsed"
@@ -80,6 +90,41 @@ format_size() {
       printf "%d", t
     }
   }'
+}
+
+# 세션 누적 캐시 히트율(%)을 출력한다. 값이 없으면 아무것도 출력하지 않는다.
+# transcript 전체를 매번 읽지 않고, 지난번 이후 추가된 부분만 읽어 상태 파일에 이어 붙인다.
+# 상태 파일: 첫 줄은 읽은 바이트 수, 나머지는 "step_index 읽은토큰 전체토큰".
+# 같은 step 이 다시 기록될 수 있으므로 step_index 마다 마지막 값만 합산한다.
+session_cache_hit() {
+  local file="$1" id="$2" dir="$HOME/.gemini/antigravity-cli/cache/statusline-hit" state offset=0 size
+  [ -r "$file" ] || return 0
+  case "$id" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
+  state="$dir/$id.txt"
+  size=$(($(wc -c < "$file")))
+  if [ -f "$state" ]; then
+    offset=$(head -n 1 "$state")
+    case "$offset" in ''|*[!0-9]*) offset=0 ;; esac
+    [ "$offset" -gt "$size" ] && offset=0
+  else
+    mkdir -p "$dir"
+    find "$dir" -type f \( -mtime +30 -o -name '*.tmp.*' -mmin +60 \) -delete 2>/dev/null
+  fi
+  # 마지막 줄이 아직 쓰이는 중(개행 없음)이면 이번에는 건너뛴다
+  if [ "$size" -gt "$offset" ] && [ -z "$(tail -c "+$size" "$file" | head -c 1)" ]; then
+    {
+      echo "$size"
+      [ "$offset" -gt 0 ] && tail -n +2 "$state"
+      # 처음에는 cat 으로 읽는다 (macOS tail 은 큰 파일을 처음부터 내보낼 때 몇 배 느리다)
+      if [ "$offset" -gt 0 ]; then tail -c "+$((offset + 1))" "$file"; else cat "$file"; fi \
+        | grep -F '"input_tokens"' \
+        | "$JQ_BIN" -Rr 'fromjson? | select((.input_tokens | type) == "number" and .step_index != null)
+            | (.cache_read_tokens // 0) as $r | "\(.step_index) \($r) \($r + .input_tokens)"'
+    } > "$state.tmp.$$" 2>/dev/null && mv -f "$state.tmp.$$" "$state"
+    rm -f "$state.tmp.$$"
+  fi
+  [ -f "$state" ] && LC_NUMERIC=C awk 'NR > 1 { r[$1] = $2; t[$1] = $3 }
+    END { for (i in t) { rs += r[i]; ts += t[i] }; if (ts > 0) print rs * 100 / ts }' "$state"
 }
 
 # Build status line (Catppuccin 파스텔 톤 — Claude Code 상태줄과 같은 계열이지만 항목별 색 배치를 달리해 구분)
@@ -127,7 +172,19 @@ if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
     " $ctx_text "
 fi
 
-# 3. Quota usage — 5시간 기준 (버터 옐로우 배경 + 진회색 글씨, 사용률 + 리셋까지 남은 시간)
+# 3. 캐시 히트율 (하늘색 배경 + 진회색 글씨, "<마지막 요청>% / <세션 누적>% hit", 누적이 없으면 앞의 값만, 둘 다 없으면 생략)
+session_hit=$(session_cache_hit "$transcript" "$conv_id")
+if [ -n "$cache_hit" ] || [ -n "$session_hit" ]; then
+  hit_label="-"
+  [ -n "$cache_hit" ] && hit_label="$(LC_NUMERIC=C printf '%.0f%%' "$cache_hit")"
+  [ -n "$session_hit" ] && hit_label="$hit_label / $(LC_NUMERIC=C printf '%.0f%%' "$session_hit")"
+  hit_label="$hit_label hit"
+  add_badge \
+    "$(printf '\033[48;2;137;220;235;%sm %s \033[0m' "$FG_DARK" "$hit_label")" \
+    " $hit_label "
+fi
+
+# 4. Quota usage — 5시간 기준 (버터 옐로우 배경 + 진회색 글씨, 사용률 + 리셋까지 남은 시간)
 if [ -n "$quota_rem" ] && [ "$quota_rem" != "null" ]; then
   quota_used=$(LC_NUMERIC=C awk -v r="$quota_rem" 'BEGIN { u = (1 - r) * 100; if (u < 0) u = 0; if (u > 100) u = 100; printf "%.0f", u }')
   quota_label="${quota_used}%"

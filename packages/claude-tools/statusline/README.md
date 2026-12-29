@@ -1,6 +1,6 @@
 # statusline
 
-Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사용량, 5시간 사용 한도를 배지로 표시하는 스크립트입니다.
+Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사용량, 캐시 히트율, 5시간 사용 한도를 배지로 표시하는 스크립트입니다.
 
 ## 전제와 동작
 
@@ -20,7 +20,8 @@ Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사�
 | 3 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `git -C <작업 폴더> rev-parse --abbrev-ref HEAD` |
 | 4 | 모델 + effort | `<모델명> <effort>` (예: `Opus 5.6 high`, 모델명의 괄호 표기 제거). 배경은 effort 색(`low`, `medium`, `high`, `xhigh`, `max` 순으로 진한 보라), effort가 없으면 모델명만 회색 | `.model.display_name`, `.effort.level` |
 | 5 | 컨텍스트 사용량 | `<퍼센트>% @ <크기>` (예: `200000` -> `200K`, `1000000` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
-| 6 | 5시간 사용 한도 | `<사용률>% / ~<초기화까지 남은 분>m` | `.rate_limits.five_hour.used_percentage`, `.rate_limits.five_hour.resets_at` |
+| 6 | 캐시 히트율 | `<마지막 요청>% / <세션 누적>% hit` (마지막 요청 값이 없으면 `-`, 누적 값이 없으면 앞의 값만) | `.context_window.current_usage`, `.transcript_path` 파일의 `message.usage` |
+| 7 | 5시간 사용 한도 | `<사용률>% / ~<초기화까지 남은 분>m` | `.rate_limits.five_hour.used_percentage`, `.rate_limits.five_hour.resets_at` |
 
 ### 색상
 
@@ -33,7 +34,14 @@ Catppuccin 계열 파스텔을 쓰고, 빨강은 heka 경보에만 씁니다.
 | Git 브랜치 | 민트 `#94E2D5` |
 | 모델 + effort | `low` `#E6DDF8`, `medium` `#D9C8F9`, `high` `#CBA6F7`, `xhigh` `#B07FF0`, `max` `#8548DC` (흰 글씨), effort 없음 `#BAC2DE` |
 | 컨텍스트 사용량 | 파랑 `#89B4FA` |
+| 캐시 히트율 | 초록 `#A6E3A1` |
 | 5시간 사용 한도 | 살구 `#FAB387` |
+
+### 캐시 히트율
+
+- `캐시에서 읽은 토큰 / (캐시에서 읽은 토큰 + 캐시에 쓴 토큰 + 캐시되지 않은 입력 토큰)`으로 계산합니다.
+- 세션 누적은 메인 대화만 셉니다. 별도 파일에 기록되는 서브에이전트 요청은 포함하지 않습니다.
+- 기록 파일은 커질 수 있으므로 추가된 부분만 읽고, 읽은 위치와 요청별 토큰 수를 `~/.claude/state/cache-hit/<세션 ID>.txt`에 저장합니다. 30일 동안 갱신되지 않은 파일은 새 세션을 처음 표시할 때 지웁니다.
 
 ## 개인정보
 
@@ -43,6 +51,7 @@ Catppuccin 계열 파스텔을 쓰고, 빨강은 heka 경보에만 씁니다.
 
 - `bash`
 - `jq`
+- `awk` (캐시 히트율 계산)
 - `bc` (컨텍스트 크기의 `K`/`M` 표기)
 - `git` (브랜치 조회)
 
