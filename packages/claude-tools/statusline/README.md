@@ -14,7 +14,7 @@ Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사�
 
 | 순서 | 항목 | 표시 내용 | 데이터 출처 |
 | --- | --- | --- | --- |
-| 1 | 설정 폴더 표시 | `CUSTOMED` | `CLAUDE_CONFIG_DIR`이 `$HOME/.claude`와 다를 때 |
+| 1 | 설정 폴더 표시 | 이메일 ID (`@` 앞부분), 못 읽으면 `CUSTOMED` | `CLAUDE_CONFIG_DIR`이 `$HOME/.claude`와 다를 때 `$CLAUDE_CONFIG_DIR/.claude.json`의 `.oauthAccount.emailAddress` |
 | 2 | heka 건강 경보 (선택) | `heka ✗ <요약>` (최대 28자, `heka 점검 필요: ` 접두어·쉼표 뒤 제외) | `${HEKA_VAULT:-$HOME/heka-vault}/store/health.line` (파일이 비어 있지 않을 때만) |
 | 3 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `git -C <작업 폴더> rev-parse --abbrev-ref HEAD` |
 | 4 | 모델 | 모델명 (괄호 표기 제거) | `.model.display_name` |
