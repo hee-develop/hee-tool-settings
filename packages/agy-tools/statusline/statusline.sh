@@ -82,7 +82,7 @@ format_size() {
   }'
 }
 
-# Build status line (Catppuccin 파스텔 톤 — Claude의 Dracula 톤과 구분)
+# Build status line (Catppuccin 파스텔 톤 — Claude Code 상태줄과 같은 계열이지만 항목별 색 배치를 달리해 구분)
 # 각 항목은 밝은 배경색 박스로 구분됩니다.
 # 폰트색: 밝은 배경엔 진회색(FG_DARK), 어두운 배경엔 흰색(FG_LIGHT)
 FG_DARK='38;2;30;30;46'
@@ -120,7 +120,7 @@ fi
 if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
   ctx_text="$(LC_NUMERIC=C printf '%.0f%%' "$used_pct")"
   if [ -n "$ctx_size" ] && [ "$ctx_size" != "null" ]; then
-    ctx_text="${ctx_text} [$(format_size "$ctx_size")]"
+    ctx_text="${ctx_text} @ $(format_size "$ctx_size")"
   fi
   add_badge \
     "$(printf '\033[48;2;166;227;161;%sm %s \033[0m' "$FG_DARK" "$ctx_text")" \
@@ -138,16 +138,16 @@ if [ -n "$quota_rem" ] && [ "$quota_rem" != "null" ]; then
         rd=$((remain / 86400))
         rh=$(((remain % 86400) / 3600))
         if [ "$rh" -gt 0 ]; then
-          quota_label="${quota_label} [${rd}d${rh}h]"
+          quota_label="${quota_label} / ~${rd}d${rh}h"
         else
-          quota_label="${quota_label} [${rd}d]"
+          quota_label="${quota_label} / ~${rd}d"
         fi
       else
         total_min=$((remain / 60))
         if [ "$total_min" -le 0 ]; then
           total_min=1
         fi
-        quota_label="${quota_label} [${total_min}m]"
+        quota_label="${quota_label} / ~${total_min}m"
       fi
     fi
   fi

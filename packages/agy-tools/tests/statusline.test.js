@@ -47,7 +47,7 @@ test("Git 브랜치, 컨텍스트 사용률 및 K/M 포맷을 순서대로 표�
   });
   assert.equal(res200k.status, 0, res200k.stderr);
   const plain = stripAnsi(res200k.stdout).trim();
-  assert.equal(plain, "feat/status  43% [200K]");
+  assert.equal(plain, "feat/status  43% @ 200K");
 
   const res1m = runStatusline({
     cwd: "/workspace/big-ctx",
@@ -57,7 +57,7 @@ test("Git 브랜치, 컨텍스트 사용률 및 K/M 포맷을 순서대로 표�
   assert.equal(res1m.status, 0);
   const plain1m = stripAnsi(res1m.stdout).trim();
   assert.ok(!plain1m.includes("big-ctx"));
-  assert.match(plain1m, /\b12% \[1M\]/);
+  assert.match(plain1m, /\b12% @ 1M/);
 });
 
 test("5시간 쿼터 우선 선택과 모델 계열별 매칭(gemini/claude/3p) 및 리셋 시간 포맷", { skip: !hasJq }, () => {
@@ -69,21 +69,21 @@ test("5시간 쿼터 우선 선택과 모델 계열별 매칭(gemini/claude/3p) 
     "disabled-5h": { remaining_fraction: 0.0, reset_in_seconds: 60, disabled: true },
   };
 
-  // Gemini -> gemini-5h 선택 (25% [30m])
+  // Gemini -> gemini-5h 선택 (25% / ~30m)
   const g = runStatusline({ model: { display_name: "Gemini 2.5 Pro" }, quota });
-  assert.match(stripAnsi(g.stdout), /25% \[30m\]/);
+  assert.match(stripAnsi(g.stdout), /25% \/ ~30m/);
 
-  // Claude -> claude-5h 선택 (60% [1m], 60초 미만은 최소 1m)
+  // Claude -> claude-5h 선택 (60% / ~1m, 60초 미만은 최소 1m)
   const c = runStatusline({ model: { display_name: "Claude Sonnet" }, quota });
-  assert.match(stripAnsi(c.stdout), /60% \[1m\]/);
+  assert.match(stripAnsi(c.stdout), /60% \/ ~1m/);
 
-  // Claude인데 claude-* 버킷이 없으면 3p-* 폴백 (40% [1d1h])
+  // Claude인데 claude-* 버킷이 없으면 3p-* 폴백 (40% / ~1d1h)
   const quotaNoClaude = {
     "gemini-5h": { remaining_fraction: 0.75, reset_in_seconds: 1800 },
     "3p-5h": { remaining_fraction: 0.6, reset_in_seconds: 90000 },
   };
   const cFallback = runStatusline({ model: { display_name: "Claude Opus" }, quota: quotaNoClaude });
-  assert.match(stripAnsi(cFallback.stdout), /40% \[1d1h\]/);
+  assert.match(stripAnsi(cFallback.stdout), /40% \/ ~1d1h/);
 
   // 기타 3P 모델 -> 3p-* 선택, 정확히 일 단위면 Xd만 표시
   const other = runStatusline({
@@ -93,7 +93,7 @@ test("5시간 쿼터 우선 선택과 모델 계열별 매칭(gemini/claude/3p) 
       "3p_5h": { remaining_fraction: 0.5, reset_in_seconds: 172800 },
     },
   });
-  assert.match(stripAnsi(other.stdout), /50% \[2d\]/);
+  assert.match(stripAnsi(other.stdout), /50% \/ ~2d/);
 });
 
 test("vcs.branch가 없으면 git 저장소에서 브랜치를 조회한다", { skip: !hasJq || !hasGit }, () => {
@@ -152,6 +152,6 @@ test("terminal_width에 맞춰 배지를 줄바꿈한다", { skip: !hasJq }, () 
   const lines = narrow.stdout.trimEnd().split("\n");
   assert.ok(lines.length >= 2, `줄바꿈 기대, 실제 줄 수=${lines.length}`);
   const plainJoined = stripAnsi(lines.join(" "));
-  assert.ok(plainJoined.includes("55% [200K]"));
+  assert.ok(plainJoined.includes("55% @ 200K"));
   assert.ok(plainJoined.includes("feature/wrap-test"));
 });
