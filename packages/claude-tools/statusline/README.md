@@ -18,10 +18,22 @@ Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사�
 | 1 | 설정 폴더 표시 | 이메일 ID (`@` 앞부분), 못 읽으면 `CUSTOMED` | `CLAUDE_CONFIG_DIR`이 `$HOME/.claude`와 다를 때 `$CLAUDE_CONFIG_DIR/.claude.json`의 `.oauthAccount.emailAddress` |
 | 2 | heka 건강 경보 (선택) | `heka ✗ <요약>` (최대 28자, `heka 점검 필요: ` 접두어·쉼표 뒤 제외) | `${HEKA_VAULT:-$HOME/heka-vault}/store/health.line` (파일이 비어 있지 않을 때만) |
 | 3 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `git -C <작업 폴더> rev-parse --abbrev-ref HEAD` |
-| 4 | 모델 | 모델명 (괄호 표기 제거) | `.model.display_name` |
-| 5 | effort | `low`, `medium`, `high`, `xhigh`, `max` (강도가 높을수록 진한 빨강) | `.effort.level` |
-| 6 | 컨텍스트 사용량 | `<퍼센트>% [<크기>]` (예: `200000` -> `200K`, `1000000` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
-| 7 | 5시간 사용 한도 | `<사용률>% [<남은 분>m]` | `.rate_limits.five_hour.used_percentage`, `.rate_limits.five_hour.resets_at` |
+| 4 | 모델 + effort | `<모델명> <effort>` (예: `Opus 5.6 high`, 모델명의 괄호 표기 제거). 배경은 effort 색(`low`, `medium`, `high`, `xhigh`, `max` 순으로 진한 보라), effort가 없으면 모델명만 회색 | `.model.display_name`, `.effort.level` |
+| 5 | 컨텍스트 사용량 | `<퍼센트>% @ <크기>` (예: `200000` -> `200K`, `1000000` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
+| 6 | 5시간 사용 한도 | `<사용률>% / ~<초기화까지 남은 분>m` | `.rate_limits.five_hour.used_percentage`, `.rate_limits.five_hour.resets_at` |
+
+### 색상
+
+Catppuccin 계열 파스텔을 쓰고, 빨강은 heka 경보에만 씁니다.
+
+| 항목 | 배경색 |
+| --- | --- |
+| 설정 폴더 표시 | 노랑 `#F9E2AF` |
+| heka 건강 경보 | 빨강 `#C81E1E` (흰 글씨) |
+| Git 브랜치 | 민트 `#94E2D5` |
+| 모델 + effort | `low` `#E6DDF8`, `medium` `#D9C8F9`, `high` `#CBA6F7`, `xhigh` `#B07FF0`, `max` `#8548DC` (흰 글씨), effort 없음 `#BAC2DE` |
+| 컨텍스트 사용량 | 파랑 `#89B4FA` |
+| 5시간 사용 한도 | 살구 `#FAB387` |
 
 ## 개인정보
 

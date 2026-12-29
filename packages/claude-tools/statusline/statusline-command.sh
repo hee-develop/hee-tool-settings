@@ -50,16 +50,15 @@ fi
 # 모델명에서 괄호 표기(예: "(1M context)") 제거 → 모델+버전만 유지
 model_name=$(echo "$model_name" | sed -E 's/ *\(.*\)//')
 
-# Effort level color helper (강도에 따라 단일 빨강 색조의 농도 차등 → 순서를 직관적으로 표현)
-# 다른 배지(핑크/초록/파랑/주황/청록)와 겹치지 않도록 빨강 계열로 통일
+# Effort level color helper (강도가 높을수록 진한 보라. 빨강은 heka 경보 전용으로 남긴다)
 effort_color() {
   case "$1" in
-    max) printf '48;2;200;30;30;38;2;248;248;242' ;;     # 가장 진한 빨강 + 흰 글씨
-    xhigh) printf '48;2;235;70;70;38;2;248;248;242' ;;   # 진한 빨강 + 흰 글씨
-    high) printf '48;2;240;120;120;38;2;40;42;54' ;;     # 중간 빨강 + 진회색 글씨
-    medium) printf '48;2;240;165;165;38;2;40;42;54' ;;   # 옅은 빨강 + 진회색 글씨
-    low) printf '48;2;235;205;205;38;2;40;42;54' ;;      # 가장 옅은 빨강 + 진회색 글씨
-    *) printf '48;2;200;200;200;38;2;40;42;54' ;;        # 기본 밝은 회색 + 진회색 글씨
+    max) printf '48;2;133;72;220;38;2;248;248;242' ;;    # 가장 진한 보라 + 흰 글씨
+    xhigh) printf '48;2;176;127;240;38;2;30;30;46' ;;    # 진한 보라 + 진회색 글씨
+    high) printf '48;2;203;166;247;38;2;30;30;46' ;;     # 중간 보라 + 진회색 글씨
+    medium) printf '48;2;217;200;249;38;2;30;30;46' ;;   # 옅은 보라 + 진회색 글씨
+    low) printf '48;2;230;221;248;38;2;30;30;46' ;;      # 가장 옅은 보라 + 진회색 글씨
+    *) printf '48;2;186;194;222;38;2;30;30;46' ;;        # 밝은 회색 + 진회색 글씨
   esac
 }
 
@@ -79,7 +78,7 @@ format_size() {
 # Build status line
 # 각 항목은 밝은 배경색 박스로 구분됩니다.
 # 폰트색: 밝은 배경엔 진회색(FG_DARK), 어두운 배경엔 흰색(FG_LIGHT)
-FG_DARK='38;2;40;42;54'
+FG_DARK='38;2;30;30;46'
 
 # 배지를 (렌더링_문자열, 가시적_너비) 쌍으로 배열에 누적
 badge_rendered=()
@@ -94,7 +93,7 @@ add_badge() {
 
 # 0. 커스텀 설정 폴더 배지 (CLAUDE_CONFIG_DIR 이 설정되어 있고 기본값 $HOME/.claude 와 다를 때만, 가장 좌측에 표시)
 # 해당 설정 폴더의 .claude.json 에서 이메일 ID(@ 앞부분)를 읽어 표시하고, 못 읽으면 CUSTOMED 로 대체한다.
-# 밝은 보라 배경 + 진회색 굵은 글씨 (다른 배지의 핑크/초록/빨강/파랑/주황/청록과 구분)
+# 노랑 배경 + 진회색 굵은 글씨 (다른 배지와 겹치지 않는 색)
 config_dir="${CLAUDE_CONFIG_DIR%/}"
 if [ -n "$config_dir" ] && [ "$config_dir" != "${HOME%/}/.claude" ]; then
   custom_email=$(jq -r '.oauthAccount.emailAddress // empty' "$config_dir/.claude.json" 2>/dev/null)
@@ -103,7 +102,7 @@ if [ -n "$config_dir" ] && [ "$config_dir" != "${HOME%/}/.claude" ]; then
     custom_label="CUSTOMED"
   fi
   add_badge \
-    "$(printf '\033[48;2;189;147;249;%s;1m %s \033[0m' "$FG_DARK" "$custom_label")" \
+    "$(printf '\033[48;2;249;226;175;%s;1m %s \033[0m' "$FG_DARK" "$custom_label")" \
     " $custom_label "
 fi
 
@@ -119,39 +118,42 @@ if [ -s "$heka_health_file" ]; then
   fi
 fi
 
-# 1. Git branch (밝은 청록 배경 + 진회색 글씨)
+# 1. Git branch (민트 배경 + 진회색 글씨)
 if [ -n "$git_branch" ] && [ "$git_branch" != "HEAD" ]; then
   add_badge \
-    "$(printf '\033[48;2;80;220;220;%sm %s \033[0m' "$FG_DARK" "$git_branch")" \
+    "$(printf '\033[48;2;148;226;213;%sm %s \033[0m' "$FG_DARK" "$git_branch")" \
     " $git_branch "
 fi
 
-# 2. Model name (밝은 초록 배경 + 진회색 굵은 글씨)
-if [ -n "$model_name" ]; then
+# 2. 모델 + effort (굵은 글씨, 배경은 effort 강도 색. effort 미지원 모델/세션이면 모델명만 밝은 회색 배경으로 표시)
+if [ "$effort_level" = "null" ]; then
+  effort_level=""
+fi
+model_label="${model_name}${effort_level:+ $effort_level}"
+model_label="${model_label# }"
+if [ -n "$model_label" ]; then
+  if [ -n "$effort_level" ]; then
+    model_color="$(effort_color "$effort_level")"
+  else
+    model_color="48;2;186;194;222;$FG_DARK"
+  fi
   add_badge \
-    "$(printf '\033[48;2;80;250;123;%s;1m %s \033[0m' "$FG_DARK" "$model_name")" \
-    " $model_name "
+    "$(printf '\033[%s;1m %s \033[0m' "$model_color" "$model_label")" \
+    " $model_label "
 fi
 
-# 2-1. Effort level (effort 미지원 모델/세션이면 자동 생략)
-if [ -n "$effort_level" ] && [ "$effort_level" != "null" ]; then
-  add_badge \
-    "$(printf '\033[%s;1m %s \033[0m' "$(effort_color "$effort_level")" "$effort_level")" \
-    " $effort_level "
-fi
-
-# 3. Context usage (밝은 파랑 배경 + 진회색 글씨, 사용률 + 컨텍스트 윈도우 크기)
+# 3. Context usage (파랑 배경 + 진회색 글씨, 사용률 + 컨텍스트 윈도우 크기)
 if [ -n "$used_pct" ]; then
   ctx_text="$(printf '%.0f%%' "$used_pct")"
   if [ -n "$ctx_size" ] && [ "$ctx_size" != "null" ]; then
-    ctx_text="${ctx_text} [$(format_size "$ctx_size")]"
+    ctx_text="${ctx_text} @ $(format_size "$ctx_size")"
   fi
   add_badge \
-    "$(printf '\033[48;2;130;170;255;%sm %s \033[0m' "$FG_DARK" "$ctx_text")" \
+    "$(printf '\033[48;2;137;180;250;%sm %s \033[0m' "$FG_DARK" "$ctx_text")" \
     " $ctx_text "
 fi
 
-# 5. Rate limit usage (밝은 주황 배경 + 진회색 글씨, 5h 사용률 + 리셋까지 남은 시간)
+# 5. Rate limit usage (살구 배경 + 진회색 글씨, 5h 사용률 + 리셋까지 남은 시간)
 if [ -n "$rate_5h" ] && [ "$rate_5h" != "null" ]; then
   rate_label="$(printf '%.0f' "$rate_5h")%"
   if [ -n "$rate_5h_resets" ] && [ "$rate_5h_resets" != "null" ]; then
@@ -161,11 +163,11 @@ if [ -n "$rate_5h" ] && [ "$rate_5h" != "null" ]; then
       rh=$((remain / 3600))
       rm=$(( (remain % 3600) / 60 ))
       total_min=$((rh * 60 + rm))
-      rate_label="${rate_label} [${total_min}m]"
+      rate_label="${rate_label} / ~${total_min}m"
     fi
   fi
   add_badge \
-    "$(printf '\033[48;2;255;184;108;%sm %s \033[0m' "$FG_DARK" "$rate_label")" \
+    "$(printf '\033[48;2;250;179;135;%sm %s \033[0m' "$FG_DARK" "$rate_label")" \
     " $rate_label "
 fi
 

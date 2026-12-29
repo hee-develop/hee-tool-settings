@@ -43,7 +43,7 @@ function runStatusline(payload, { env = {}, setup, inspect } = {}) {
 
 const dir = (name) => ({ workspace: { current_dir: `/workspace/${name}` } });
 
-test("모델(괄호 제거), effort, 컨텍스트, 5시간 한도 배지를 순서대로 표시한다", { skip }, () => {
+test("모델(괄호 제거)과 effort, 컨텍스트, 5시간 한도 배지를 순서대로 표시한다", { skip }, () => {
   const resets = Math.floor(Date.now() / 1000) + 90 * 60 + 30;
   const out = stripAnsi(runStatusline({
     ...dir("my-app"),
@@ -52,13 +52,13 @@ test("모델(괄호 제거), effort, 컨텍스트, 5시간 한도 배지를 순�
     context_window: { used_percentage: 42.6, context_window_size: 200000 },
     rate_limits: { five_hour: { used_percentage: 12.4, resets_at: resets } },
   }));
-  assert.match(out, /^ Opus 5\.6  high  43% \[200K\]  12% \[(89|90)m\] \n$/);
+  assert.match(out, /^ Opus 5\.6 high  43% @ 200K  12% \/ ~(89|90)m \n$/);
 
   const big = stripAnsi(runStatusline({
     ...dir("big"),
     context_window: { used_percentage: 12.1, context_window_size: 1000000 },
   }));
-  assert.match(big, /12% \[1M\]/);
+  assert.match(big, /12% @ 1M/);
 });
 
 test("커스텀 CLAUDE_CONFIG_DIR 배지는 이메일 ID를 표시하고 못 읽으면 CUSTOMED로 대체한다", { skip }, () => {
@@ -109,6 +109,13 @@ test("Git 브랜치 배지를 맨 앞에 표시하고 폴더명은 표시하지 
   }
 });
 
+test("모델 배지 배경은 effort 색을 따르고, effort가 없으면 모델명만 회색으로 표시한다", { skip }, () => {
+  const show = (level) => runStatusline({ ...dir("a"), model: { display_name: "Opus 5.6" }, ...(level && { effort: { level } }) });
+  assert.equal(show("max"), "\x1b[48;2;133;72;220;38;2;248;248;242;1m Opus 5.6 max \x1b[0m\n");
+  assert.equal(show("low"), "\x1b[48;2;230;221;248;38;2;30;30;46;1m Opus 5.6 low \x1b[0m\n");
+  assert.equal(show(null), "\x1b[48;2;186;194;222;38;2;30;30;46;1m Opus 5.6 \x1b[0m\n");
+});
+
 test("세션 ID는 표시하지 않는다", { skip }, () => {
   const out = runStatusline({ ...dir("a"), session_id: "12345678-90ab-cdef-1111-222233334444" });
   assert.equal(out, "\n");
@@ -123,7 +130,7 @@ test("COLUMNS를 넘으면 배지를 줄바꿈한다", { skip }, () => {
   };
   assert.equal(runStatusline(payload).trimEnd().split("\n").length, 1);
   const lines = stripAnsi(runStatusline(payload, { env: { COLUMNS: "25" } })).trimEnd().split("\n");
-  assert.deepEqual(lines.map((l) => l.trim()), ["Long Model Name  high", "55% [200K]"]);
+  assert.deepEqual(lines.map((l) => l.trim()), ["Long Model Name high", "55% @ 200K"]);
 });
 
 test("rate_limits가 있을 때만 account를 포함한 rate-limits.json 캐시를 쓴다", { skip }, () => {
