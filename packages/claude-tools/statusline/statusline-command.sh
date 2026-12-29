@@ -21,6 +21,23 @@ if echo "$input" | jq -e '.rate_limits | type == "object"' >/dev/null 2>&1; then
   echo "$input" | jq -c --argjson now "$(date +%s)" --arg account "$account" \
     '.rate_limits + {updated_at: $now, account: (if $account == "" then null else $account end)}' \
     > "$rate_cache.tmp.$$" 2>/dev/null && mv -f "$rate_cache.tmp.$$" "$rate_cache"
+  # 위 파일은 여러 계정이 서로 덮어쓰므로, 지휘관 세션이 계정별로 읽을 수 있게 설정 폴더 이름(.claude, .claude-second 등)별 파일도 남긴다
+  account_dir="$HOME/.claude/state/rate-limits-by-account"
+  account_key=$(basename "${CLAUDE_CONFIG_DIR:-$HOME/.claude}")
+  mkdir -p "$account_dir"
+  # 쉬던 세션은 마지막으로 받은 옛 값을 다시 내보낸다. 초기화 시각이 더 늦은 구간을 택하고, 같은 구간이면 큰 값을 남긴다
+  account_prev=$(jq -c 'select(type == "object")' "$account_dir/$account_key.json" 2>/dev/null)
+  echo "$input" | jq -c --argjson now "$(date +%s)" --arg account "$account" --argjson prev "${account_prev:-null}" '
+    def newer($a; $b): ($a.resets_at // 0) as $x | ($b.resets_at // 0) as $y
+      | if $x > $y + 60 then true elif $x < $y - 60 then false else ($a.used_percentage // 0) >= ($b.used_percentage // 0) end;
+    .rate_limits as $r
+    | (if $account == "" then null else $account end) as $acc
+    | (if $prev != null and $prev.account == $acc then $prev else {} end) as $p
+    | newer($r.five_hour; $p.five_hour) as $h | newer($r.seven_day; $p.seven_day) as $w
+    | $r + {five_hour: (if $h then $r.five_hour else $p.five_hour end),
+            seven_day: (if $w then $r.seven_day else $p.seven_day end),
+            updated_at: (if $h and $w then $now else ($p.updated_at // $now) end), account: $acc}' \
+    > "$account_dir/$account_key.json.tmp.$$" 2>/dev/null && mv -f "$account_dir/$account_key.json.tmp.$$" "$account_dir/$account_key.json"
 fi
 
 # git 브랜치 (워크스페이스 기준, 없으면 빈 값)

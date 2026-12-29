@@ -7,6 +7,7 @@ Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사�
 - `settings.json`의 `statusLine.command`가 `bash ~/.claude/statusline-command.sh`일 때 Claude Code가 JSON을 stdin으로 넘겨 실행합니다.
 - `COLUMNS`(기본값 `80`)를 기준으로 배지 너비 합이 넘치면 다음 줄로 줄바꿈합니다.
 - 입력에 `rate_limits`가 있으면 `~/.claude/state/rate-limits.json`에 `updated_at`·`account`와 함께 캐시를 씁니다. `herdr-tools`의 `mem-bar`(usage-bar)가 이 캐시를 읽습니다.
+- 같은 값을 `~/.claude/state/rate-limits-by-account/<설정 폴더 이름>.json`에도 계정별로 씁니다. 쉬던 세션이 옛 값을 다시 보내도 초기화 시각이 더 늦은 값, 같은 구간이면 더 큰 값을 남깁니다.
 
 ## 표시 배지
 
@@ -24,7 +25,7 @@ Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사�
 
 ## 개인정보
 
-`rate-limits.json` 캐시에는 로그인한 계정의 이메일이 `account`로 로컬에 기록됩니다. `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`에서 읽으며, 읽지 못하면 null입니다. 이 파일은 저장소에 넣지 않습니다.
+`rate-limits.json`과 `rate-limits-by-account/*.json` 캐시에는 로그인한 계정의 이메일이 `account`로 로컬에 기록됩니다. `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`에서 읽으며, 읽지 못하면 null입니다. 이 파일들은 저장소에 넣지 않습니다.
 
 ## 요구사항
 

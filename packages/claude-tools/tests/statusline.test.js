@@ -143,6 +143,25 @@ test("rate_limits가 있을 때만 account를 포함한 rate-limits.json 캐시�
   runStatusline(dir("a"), { inspect: (home) => assert.ok(!existsSync(cacheOf(home))) });
 });
 
+test("계정별 사용 한도 파일은 초기화 시각이 더 이른 옛 값으로 덮어쓰지 않는다", { skip }, () => {
+  const fileOf = (home) => join(home, ".claude", "state", "rate-limits-by-account", ".claude.json");
+  const limits = (pct, resets) => ({ five_hour: { used_percentage: pct, resets_at: resets }, seven_day: { used_percentage: pct, resets_at: resets } });
+  const prev = { ...limits(30, 20000), updated_at: 1, account: null };
+  const run = (next) => {
+    let saved;
+    runStatusline({ ...dir("a"), rate_limits: next }, {
+      setup: (home) => {
+        mkdirSync(dirname(fileOf(home)), { recursive: true });
+        writeFileSync(fileOf(home), JSON.stringify(prev));
+      },
+      inspect: (home) => { saved = JSON.parse(readFileSync(fileOf(home), "utf8")); },
+    });
+    return saved;
+  };
+  assert.deepEqual(run(limits(90, 10000)), prev);
+  assert.equal(run(limits(5, 40000)).five_hour.used_percentage, 5);
+});
+
 test("herdr-tools 상태줄 패치가 저장소 사본을 이미 적용된 것으로 본다", () => {
   const home = mkdtempSync(join(tmpdir(), "claude-sl-patch-"));
   try {
