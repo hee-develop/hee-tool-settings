@@ -148,7 +148,7 @@ test("fmtAge: null/비유한수는 빈 문자열, 음수는 0으로 취급", () 
   assert.equal(fmtAge(-5), "0초 전");
 });
 
-import { parseAgyUsage, agyUnavailable } from "../mods/mem-bar/logic.js";
+import { parseAgyUsage, agyUnavailable, filterBarAgyGroups, accountLabel, parseClaudeAccounts, isClaudeRateLoggedIn, parseCodexRateLimits, fmtTokens, fmtCount, parseLocalStats, tooltipPosition } from "../mods/mem-bar/logic.js";
 
 test("agyUnavailable: 미설치·미로그인이면 true", () => {
   assert.equal(agyUnavailable("NO_AGY\n"), true);
@@ -187,4 +187,126 @@ test("parseAgyUsage: 지난 리셋, 모르는 그룹, 빈 값", () => {
   assert.equal(parseAgyUsage(agy([]), NOW), null);
   assert.equal(parseAgyUsage(JSON.stringify({ status: "ERROR" }), NOW), null);
   assert.throws(() => parseAgyUsage("not json", NOW));
+});
+
+test("filterBarAgyGroups: 상단 바에는 gemini 그룹만 남긴다", () => {
+  const groups = [
+    { id: "gemini", label: "Gemini", d7: { pct: 10, left: 60 }, h5: null },
+    { id: "3p", label: "Claude/GPT", d7: { pct: 50, left: 60 }, h5: null },
+  ];
+  assert.deepEqual(filterBarAgyGroups(groups), [groups[0]]);
+  assert.equal(filterBarAgyGroups([groups[1]]), null);
+  assert.equal(filterBarAgyGroups([]), null);
+  assert.equal(filterBarAgyGroups(null), null);
+});
+
+test("accountLabel: 이메일 @ 앞부분 또는 설정 폴더 키를 짧은 이름으로 변환", () => {
+  assert.equal(accountLabel("alice@example.invalid", ".claude"), "alice");
+  assert.equal(accountLabel("bob", ".claude-second"), "bob");
+  assert.equal(accountLabel(null, ".claude"), "default");
+  assert.equal(accountLabel("", ".claude-second"), "second");
+  assert.equal(accountLabel(null, ".claude-third.json"), "third");
+});
+
+test("parseClaudeAccounts: .claude 기본 계정을 맨 앞으로 정렬하고 잘못된 항목은 건너뛴다", () => {
+  const input = JSON.stringify([
+    { key: ".claude-third", data: { five_hour: { used_percentage: 3, resets_at: NOW + 100 }, seven_day: { used_percentage: 20, resets_at: NOW + 1000 }, account: "carol@example.invalid", updated_at: NOW - 10 } },
+    { key: ".claude", data: { five_hour: { used_percentage: 5, resets_at: NOW + 200 }, seven_day: { used_percentage: 70, resets_at: NOW + 2000 }, account: "alice@example.invalid", updated_at: NOW - 5 } },
+    { key: ".claude-second", data: { five_hour: { used_percentage: 30, resets_at: NOW - 5 }, seven_day: { used_percentage: 40, resets_at: NOW + 3000 }, account: "bob@example.invalid", updated_at: NOW - 20 } },
+    { key: ".broken", data: null },
+  ]);
+  const r = parseClaudeAccounts(input, NOW);
+  assert.deepEqual(r.map((x) => x.label), ["alice", "bob", "carol"]);
+  assert.deepEqual(r[0].h5, { pct: 5, left: 200 });
+  assert.deepEqual(r[1].h5, { pct: null, left: null }); // resets_at 지남
+  assert.deepEqual(r[2].d7, { pct: 20, left: 1000 });
+  assert.deepEqual(parseClaudeAccounts("{}", NOW), []);
+});
+
+test("parseCodexRateLimits: primary(5h)·secondary(7d) 파싱 및 만료 처리", () => {
+  const ok = JSON.stringify({
+    id: 2,
+    result: {
+      rateLimits: {
+        primary: { usedPercent: 12, windowDurationMins: 300, resetsAt: NOW + 600 },
+        secondary: { usedPercent: 45, windowDurationMins: 10080, resetsAt: NOW + 86400 },
+        planType: "team",
+        credits: { hasCredits: false, unlimited: false, balance: null },
+      },
+    },
+  });
+  assert.deepEqual(parseCodexRateLimits(ok, NOW), {
+    h5: { pct: 12, left: 600 },
+    d7: { pct: 45, left: 86400 },
+    planType: "team",
+    credits: { hasCredits: false, unlimited: false, balance: null },
+  });
+  const expired = JSON.stringify({
+    rateLimits: {
+      primary: { usedPercent: 90, resetsAt: NOW - 1 },
+      secondary: { usedPercent: 10, resetsAt: NOW + 10 },
+    },
+  });
+  assert.deepEqual(parseCodexRateLimits(expired, NOW).h5, { pct: null, left: null });
+  assert.equal(parseCodexRateLimits("{}", NOW), null);
+});
+
+test("fmtTokens / fmtCount / parseLocalStats", () => {
+  assert.equal(fmtTokens(0), "0");
+  assert.equal(fmtTokens(950), "950");
+  assert.equal(fmtTokens(1_000), "1K");
+  assert.equal(fmtTokens(12_340), "12.3K");
+  assert.equal(fmtTokens(1_500_000), "1.5M");
+  assert.equal(fmtTokens(2_000_000_000), "2B");
+  assert.equal(fmtTokens(-1), "--");
+  assert.equal(fmtCount(0), "0");
+  assert.equal(fmtCount(1234), "1,234");
+  assert.equal(fmtCount(null), "--");
+  assert.deepEqual(parseLocalStats(JSON.stringify({ claude: { today: { sessions: 1 } } })), {
+    claude: { today: { sessions: 1 } },
+    agy: null,
+    codex: null,
+  });
+});
+
+test("tooltipPosition: 아이콘 중앙 아래 정렬 + 창 경계 클램핑 시 꼬리(arrowX) 보정", () => {
+  // 충분한 폭: 아이콘 바로 아래 중앙 정렬
+  assert.deepEqual(tooltipPosition(1000, 26, 1440, 416), {
+    at: { x: 792, y: 26 },
+    arrowX: 208,
+  });
+  // 오른쪽 끝 가까이: x를 창 안쪽으로 당기고 arrowX를 아이콘 위치에 맞춤
+  assert.deepEqual(tooltipPosition(1350, 26, 1440, 416), {
+    at: { x: 1020, y: 26 },
+    arrowX: 330,
+  });
+  // 왼쪽 끝 가까이: x는 margin(4)에 고정, arrowX는 최소 24로 클램프
+  assert.deepEqual(tooltipPosition(10, 26, 1440, 416), {
+    at: { x: 4, y: 26 },
+    arrowX: 24,
+  });
+});
+
+test("parseClaudeAccounts: 로그아웃(activeAccount null) 또는 계정 불일치 캐시는 제외한다", () => {
+  const input = JSON.stringify([
+    { key: ".claude", activeAccount: "alice@example.invalid", data: { five_hour: { used_percentage: 5, resets_at: NOW + 100 }, account: "alice@example.invalid" } },
+    { key: ".claude-second", activeAccount: null, data: { five_hour: { used_percentage: 30, resets_at: NOW + 100 }, account: "bob@example.invalid" } },
+    { key: ".claude-third", activeAccount: "new@example.invalid", data: { five_hour: { used_percentage: 10, resets_at: NOW + 100 }, account: "old@example.invalid" } },
+  ]);
+  const r = parseClaudeAccounts(input, NOW);
+  assert.deepEqual(r.map((x) => x.label), ["alice"]);
+  // 모두 로그아웃이면 빈 배열
+  const allOut = JSON.stringify([
+    { key: ".claude", activeAccount: null, data: { five_hour: { used_percentage: 5, resets_at: NOW + 100 }, account: "alice@example.invalid" } },
+  ]);
+  assert.deepEqual(parseClaudeAccounts(allOut, NOW), []);
+});
+
+test("isClaudeRateLoggedIn: 상단 바 단일 캐시의 로그인 상태 판별", () => {
+  const rate = { h5: { pct: 5, left: 60 }, d7: { pct: 10, left: 600 }, account: "alice@example.invalid" };
+  assert.equal(isClaudeRateLoggedIn(rate, ["alice@example.invalid"]), true);
+  assert.equal(isClaudeRateLoggedIn(rate, ["bob@example.invalid"]), false);
+  assert.equal(isClaudeRateLoggedIn(rate, []), false);
+  assert.equal(isClaudeRateLoggedIn(rate, null), true); // 확인 불가 시 기존 동작 유지
+  assert.equal(isClaudeRateLoggedIn(null, ["alice@example.invalid"]), false);
 });
