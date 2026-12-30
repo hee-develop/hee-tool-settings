@@ -1,13 +1,14 @@
 #!/bin/bash
 
-# Antigravity CLI custom statusline (stack_with_default: true 전제)
-# 기본 statusline과 겹치는 항목(mode, model, effort)은 제외하고
-# Git 브랜치 / 컨텍스트 / 캐시 히트율 / 5시간 쿼터 (+ heka 경보)를 Claude 스타일 배지로 표시
+# Antigravity CLI custom statusline (stack_with_default: true 유지)
+# Git 브랜치 / 모델+effort / 컨텍스트 / 캐시 히트율 / 5시간 쿼터 (+ heka 경보)를 배지로 표시
 
 # Read JSON input from stdin
 input=$(cat)
 
 # Default values
+model_name=""
+effort_level=""
 cwd=""
 used_pct=""
 ctx_size=""
@@ -50,12 +51,20 @@ if [ -n "$input" ] && [ -x "$JQ_BIN" ]; then
         end;
 
     (.model.display_name // "") as $raw_model
+    | (.effort.level // .model.effort // "" | tostring | ascii_downcase) as $raw_effort
+    | (if ($raw_effort | test("^(low|medium|high|xhigh|extra|max)$")) then $raw_effort
+       elif ($raw_model | test("\\((low|medium|high|xhigh|extra|max)\\)\\s*$"; "i")) then
+         ($raw_model | capture("\\((?<e>low|medium|high|xhigh|extra|max)\\)\\s*$"; "i") | .e | ascii_downcase)
+       else "" end) as $effort
+    | ($raw_model | sub(" *\\(.*\\)$"; "")) as $model_name
     | pick_quota($raw_model) as $q
     # 마지막 요청의 캐시 히트율(%). input_tokens 는 캐시에서 읽은 토큰을 뺀 값이다. 첫 응답 전에는 current_usage 가 null
     | (.context_window.current_usage // {}) as $u
     | ($u.cache_read_input_tokens // 0) as $read
     | ($read + ($u.input_tokens // 0) + ($u.cache_creation_input_tokens // 0)) as $total
-    | "cwd=" + ((.workspace.current_dir // .cwd // "") | @sh),
+    | "model_name=" + ($model_name | @sh),
+      "effort_level=" + ($effort | @sh),
+      "cwd=" + ((.workspace.current_dir // .cwd // "") | @sh),
       "used_pct=" + ((if .context_window.used_percentage != null then (.context_window.used_percentage | tostring) else "" end) | @sh),
       "ctx_size=" + ((if (.context_window.context_window_size // 0) > 0 then (.context_window.context_window_size | tostring) else "" end) | @sh),
       "quota_rem=" + ((if $q != null then ($q.value.remaining_fraction | tostring) else "" end) | @sh),
@@ -76,6 +85,18 @@ git_branch="$vcs_branch"
 if [ -z "$git_branch" ] && [ -n "$cwd" ] && [ -d "$cwd" ]; then
   git_branch=$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
 fi
+
+# Effort level color helper (강도가 높을수록 진한 파랑. Claude의 보라 계열 및 기존 AGY 배지와 구분)
+effort_color() {
+  case "$1" in
+    max) printf '48;2;37;99;235;38;2;248;248;242' ;;        # 가장 진한 파랑 + 흰 글씨
+    xhigh|extra) printf '48;2;82;139;245;38;2;248;248;242' ;; # 진한 파랑 + 흰 글씨
+    high) printf '48;2;137;180;250;38;2;30;30;46' ;;        # 중간 파랑 + 진회색 글씨
+    medium) printf '48;2;175;204;252;38;2;30;30;46' ;;      # 옅은 파랑 + 진회색 글씨
+    low) printf '48;2;210;227;254;38;2;30;30;46' ;;         # 가장 옅은 파랑 + 진회색 글씨
+    *) printf '48;2;186;194;222;38;2;30;30;46' ;;           # 밝은 회색 + 진회색 글씨
+  esac
+}
 
 # Context size formatting helper (예: 200000 → 200K, 1048576 → 1M)
 format_size() {
@@ -161,7 +182,27 @@ if [ -n "$git_branch" ] && [ "$git_branch" != "HEAD" ]; then
     " $git_branch "
 fi
 
-# 2. Context usage (민트 그린 배경 + 진회색 글씨, 사용률 + 컨텍스트 윈도우 크기)
+# 2. 모델 + effort (굵은 글씨, 배경은 effort 강도별 파랑 농도. effort 미지원 모델/세션이면 모델명만 밝은 회색 배경)
+if [ "$model_name" = "null" ]; then
+  model_name=""
+fi
+if [ "$effort_level" = "null" ]; then
+  effort_level=""
+fi
+model_label="${model_name}${effort_level:+ $effort_level}"
+model_label="${model_label# }"
+if [ -n "$model_label" ]; then
+  if [ -n "$effort_level" ]; then
+    model_color="$(effort_color "$effort_level")"
+  else
+    model_color="48;2;186;194;222;$FG_DARK"
+  fi
+  add_badge \
+    "$(printf '\033[%s;1m %s \033[0m' "$model_color" "$model_label")" \
+    " $model_label "
+fi
+
+# 3. Context usage (민트 그린 배경 + 진회색 글씨, 사용률 + 컨텍스트 윈도우 크기)
 if [ -n "$used_pct" ] && [ "$used_pct" != "null" ]; then
   ctx_text="$(LC_NUMERIC=C printf '%.0f%%' "$used_pct")"
   if [ -n "$ctx_size" ] && [ "$ctx_size" != "null" ]; then

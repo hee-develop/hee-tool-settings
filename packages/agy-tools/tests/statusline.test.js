@@ -193,3 +193,39 @@ test("terminal_width에 맞춰 배지를 줄바꿈한다", { skip: !hasJq }, () 
   assert.ok(plainJoined.includes("55% @ 200K"));
   assert.ok(plainJoined.includes("feature/wrap-test"));
 });
+
+test("모델과 effort를 Git 브랜치 다음 배지로 합쳐 표시하고 effort 강도별 파랑 농도를 적용한다", { skip: !hasJq }, () => {
+  // 모델명 괄호에 effort가 포함된 경우 추출하고 괄호는 제거한다
+  const paren = runStatusline({
+    vcs: { branch: "main" },
+    model: { display_name: "Gemini Neon (Medium)" },
+    context_window: { used_percentage: 42, context_window_size: 200000 },
+    terminal_width: 200,
+  });
+  assert.equal(paren.status, 0, paren.stderr);
+  assert.equal(stripAnsi(paren.stdout).trim(), "main  Gemini Neon medium  42% @ 200K");
+  assert.ok(paren.stdout.includes("\x1b[48;2;175;204;252;38;2;30;30;46;1m Gemini Neon medium \x1b[0m"));
+
+  // .effort.level 우선 및 괄호(1M context 등) 제거
+  const explicit = runStatusline({
+    model: { display_name: "Gemini 4 Carbon (1M context)" },
+    effort: { level: "high" },
+  });
+  assert.equal(stripAnsi(explicit.stdout).trim(), "Gemini 4 Carbon high");
+  assert.ok(explicit.stdout.includes("\x1b[48;2;137;180;250;38;2;30;30;46;1m Gemini 4 Carbon high \x1b[0m"));
+
+  // xhigh / extra / max / low 색 구분
+  const extra = runStatusline({ model: { display_name: "Gemini Neon (Extra)" } });
+  assert.ok(extra.stdout.includes("\x1b[48;2;82;139;245;38;2;248;248;242;1m Gemini Neon extra \x1b[0m"));
+
+  const max = runStatusline({ model: { display_name: "Claude Opus", effort: "max" } });
+  assert.ok(max.stdout.includes("\x1b[48;2;37;99;235;38;2;248;248;242;1m Claude Opus max \x1b[0m"));
+
+  const low = runStatusline({ model: { display_name: "Gemini Helium (Low)" } });
+  assert.ok(low.stdout.includes("\x1b[48;2;210;227;254;38;2;30;30;46;1m Gemini Helium low \x1b[0m"));
+
+  // effort 없음 또는 off면 밝은 회색 배경에 모델명만 표시
+  const noEffort = runStatusline({ model: { display_name: "Gemini 2.5 Pro" }, effort: { level: "off" } });
+  assert.equal(stripAnsi(noEffort.stdout).trim(), "Gemini 2.5 Pro");
+  assert.ok(noEffort.stdout.includes("\x1b[48;2;186;194;222;38;2;30;30;46;1m Gemini 2.5 Pro \x1b[0m"));
+});
