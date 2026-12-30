@@ -17,6 +17,12 @@ cache_hit=$(echo "$input" | jq -r '.context_window.current_usage // empty
   | (.cache_read_input_tokens // 0) as $r
   | ($r + (.input_tokens // 0) + (.cache_creation_input_tokens // 0)) as $t
   | if $t > 0 then $r * 100 / $t else empty end')
+# 캐시가 식었는지 여부 (prompt_cache.warm 이 false 이고 caching_observed 가 false 가 아닐 때만 "1")
+cache_cold=$(echo "$input" | jq -r '
+  if (.prompt_cache | type == "object")
+     and (.prompt_cache.warm == false)
+     and (.prompt_cache.caching_observed != false)
+  then "1" else empty end')
 
 # Herdr 상단 바(mem-bar mod)가 읽도록 사용량 한도를 캐시 파일로 남긴다 (rate_limits 가 있을 때만, 원자적 쓰기)
 rate_cache="$HOME/.claude/state/rate-limits.json"
@@ -195,15 +201,20 @@ if [ -n "$used_pct" ]; then
     " $ctx_text "
 fi
 
-# 4. 캐시 히트율 (초록 배경 + 진회색 글씨, "<마지막 요청>% / <세션 누적>% hit", 누적이 없으면 앞의 값만, 둘 다 없으면 생략)
+# 4. 캐시 히트율 (초록 배경 + 진회색 글씨, "<마지막 요청>% / <세션 누적>% hit", 식었을 때는 회색 배경 + 끝에 "COLD", 누적이 없으면 앞의 값만, 둘 다 없으면 생략)
 session_hit=$(session_cache_hit "$transcript")
 if [ -n "$cache_hit" ] || [ -n "$session_hit" ]; then
   hit_label="-"
   [ -n "$cache_hit" ] && hit_label="$(printf '%.0f%%' "$cache_hit")"
   [ -n "$session_hit" ] && hit_label="$hit_label / $(printf '%.0f%%' "$session_hit")"
   hit_label="$hit_label hit"
+  hit_bg='48;2;166;227;161'
+  if [ -n "$cache_cold" ]; then
+    hit_label="$hit_label COLD"
+    hit_bg='48;2;186;194;222'
+  fi
   add_badge \
-    "$(printf '\033[48;2;166;227;161;%sm %s \033[0m' "$FG_DARK" "$hit_label")" \
+    "$(printf '\033[%s;%sm %s \033[0m' "$hit_bg" "$FG_DARK" "$hit_label")" \
     " $hit_label "
 fi
 
