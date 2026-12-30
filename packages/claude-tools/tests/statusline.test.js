@@ -161,6 +161,49 @@ test("세션 누적 히트율은 message.id 중복을 한 번만 세고 추가�
   }
 });
 
+test("prompt_cache가 식었고 캐싱이 관찰된 경우에만 회색 배경과 COLD를 표시한다", { skip }, () => {
+  const show = (extra) => runStatusline({ ...dir("a"), context_window: { current_usage: usage(5, 5, 90) }, ...extra });
+  const green = "\x1b[48;2;166;227;161;38;2;30;30;46m 90% hit \x1b[0m\n";
+  const gray = "\x1b[48;2;186;194;222;38;2;30;30;46m 90% hit COLD \x1b[0m\n";
+
+  // 1. warm: true, caching_observed: true -> 초록 배경, COLD 없음
+  const warmOut = show({ prompt_cache: { warm: true, caching_observed: true } });
+  assert.equal(warmOut, green);
+  assert.ok(!warmOut.includes("COLD"));
+
+  // 2. warm: false, caching_observed: true -> 회색 배경, COLD 표시 (단독 및 누적 병기)
+  assert.equal(show({ prompt_cache: { warm: false, caching_observed: true } }), gray);
+  const tmp = mkdtempSync(join(tmpdir(), "claude-sl-cold-"));
+  try {
+    const transcript_path = join(tmp, "session.jsonl");
+    writeFileSync(transcript_path, line("m1", usage(0, 100, 0)) + line("m2", usage(0, 0, 100)));
+    const bothCold = runStatusline(
+      {
+        ...dir("a"),
+        transcript_path,
+        context_window: { current_usage: usage(5, 5, 90) },
+        prompt_cache: { warm: false, caching_observed: true },
+      },
+      { env: { HOME: tmp } },
+    );
+    assert.equal(bothCold, "\x1b[48;2;186;194;222;38;2;30;30;46m 90% / 50% hit COLD \x1b[0m\n");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // 3. warm: false, caching_observed: false -> 초록 배경 유지, COLD 없음
+  const unobserved = show({ prompt_cache: { warm: false, caching_observed: false } });
+  assert.equal(unobserved, green);
+  assert.ok(!unobserved.includes("COLD"));
+
+  // 4. prompt_cache 없음 또는 null -> 초록 배경 유지, COLD 없음
+  assert.equal(show({}), green);
+  assert.equal(show({ prompt_cache: null }), green);
+
+  // 5. warm: false, caching_observed: true 이지만 current_usage와 transcript_path 모두 없음 -> 배지 생략
+  assert.equal(runStatusline({ ...dir("a"), prompt_cache: { warm: false, caching_observed: true } }), "\n");
+});
+
 test("모델 배지 배경은 effort 색을 따르고, effort가 없으면 모델명만 회색으로 표시한다", { skip }, () => {
   const show = (level) => runStatusline({ ...dir("a"), model: { display_name: "Opus 5.6" }, ...(level && { effort: { level } }) });
   assert.equal(show("max"), "\x1b[48;2;133;72;220;38;2;248;248;242;1m Opus 5.6 max \x1b[0m\n");
