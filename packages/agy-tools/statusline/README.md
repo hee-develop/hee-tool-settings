@@ -1,10 +1,10 @@
 # statusline
 
-Antigravity CLI(`agy`) 하단 상태줄에 Git 브랜치, 컨텍스트 사용량, 캐시 히트율, 5시간 쿼터를 Catppuccin 파스텔 배지로 표시하는 스크립트입니다.
+Antigravity CLI(`agy`) 하단 상태줄에 Git 브랜치, 모델+effort, 컨텍스트 사용량, 캐시 히트율, 5시간 쿼터를 Catppuccin 파스텔 배지로 표시하는 스크립트입니다.
 
 ## 전제와 동작
 
-- `settings.json`의 `statusLine.stack_with_default: true` 설정을 전제로 동작합니다. 기본 상태줄이 보여 주는 `mode`, `model`, `effort`는 중복 표시하지 않습니다.
+- `settings.json`의 `statusLine.stack_with_default: true` 설정을 유지한 채 동작합니다.
 - `terminal_width`(없으면 `COLUMNS`, 기본값 `80`)를 기준으로 배지 너비 합이 넘치면 자동으로 다음 줄로 줄바꿈합니다.
 
 ## 표시 배지
@@ -13,9 +13,10 @@ Antigravity CLI(`agy`) 하단 상태줄에 Git 브랜치, 컨텍스트 사용량
 | --- | --- | --- | --- |
 | 0 | heka 건강 경보 (선택) | `heka ✗ <요약>` (최대 28자, `heka 점검 필요: ` 접두어·쉼표 뒤 제외) | `${HEKA_VAULT:-$HOME/heka-vault}/store/health.line` (파일이 비어 있지 않을 때만 표시) |
 | 1 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `.vcs.branch`, 없으면 `git -C <cwd> rev-parse --abbrev-ref HEAD` |
-| 2 | 컨텍스트 사용량 | `<퍼센트>% @ <크기>` (예: `200000` -> `200K`, `1048576` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
-| 3 | 캐시 히트율 | `<마지막 요청>% / <세션 누적>% hit` (마지막 요청 값이 없으면 `-`, 누적 값이 없으면 앞의 값만) | `.context_window.current_usage`, `.transcript_path` 파일의 `input_tokens`·`cache_read_tokens` |
-| 4 | 5시간 쿼터 | `<사용률>% / ~<남은시간>` (`86400`초 이상은 `d`/`h`, 미만은 `m`) | `.quota` (`disabled` 제외, `-5h`/`_5h` 버킷 우선, `.model.display_name`에 따라 `gemini` -> `gemini-*`, `claude` -> `claude-*` 또는 `3p-*`, 기타 모델 -> `3p-*` 매칭 후 최저 잔여 비율 버킷 선택) |
+| 2 | 모델 + effort | `<모델명> <effort>` (괄호 표기 제거, 강도가 높을수록 진한 파랑, effort가 없으면 모델명만 밝은 회색) | `.model.display_name`, `.effort.level` (없으면 `.model.effort` 또는 모델명 끝 괄호의 effort) |
+| 3 | 컨텍스트 사용량 | `<퍼센트>% @ <크기>` (예: `200000` -> `200K`, `1048576` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
+| 4 | 캐시 히트율 | `<마지막 요청>% / <세션 누적>% hit` (마지막 요청 값이 없으면 `-`, 누적 값이 없으면 앞의 값만) | `.context_window.current_usage`, `.transcript_path` 파일의 `input_tokens`·`cache_read_tokens` |
+| 5 | 5시간 쿼터 | `<사용률>% / ~<남은시간>` (`86400`초 이상은 `d`/`h`, 미만은 `m`) | `.quota` (`disabled` 제외, `-5h`/`_5h` 버킷 우선, `.model.display_name`에 따라 `gemini` -> `gemini-*`, `claude` -> `claude-*` 또는 `3p-*`, 기타 모델 -> `3p-*` 매칭 후 최저 잔여 비율 버킷 선택) |
 
 ### 캐시 히트율
 
