@@ -298,3 +298,17 @@ test("패치된 스크립트 실행: 캐시에 account 기록(CLAUDE_CONFIG_DIR 
     for (const d of [h1, h2]) rmSync(d, { recursive: true, force: true });
   } finally { f.cleanup(); }
 });
+
+test("단일 jq 통합 형태 상태줄 스크립트는 --check에서 이미 적용됨(0)을 반환한다", () => {
+  const singleJq = String.raw`#!/bin/bash
+parsed=$(jq -r '.oauthAccount.emailAddress // "" | @sh' 2>/dev/null)
+rate_cache="$HOME/.claude/state/rate-limits.json"
+# account: $acc
+`;
+  const f = fixture(singleJq);
+  try {
+    const r = run(f.home, "--check");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /이미 적용됨/);
+  } finally { f.cleanup(); }
+});

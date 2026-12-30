@@ -57,7 +57,17 @@ NEXT_LINE='    > "$rate_cache.tmp.$$" 2>/dev/null && mv -f "$rate_cache.tmp.$$" 
 # 패치 후에만 있는 줄
 MARK_LINE='  account=$(jq -r '"'"'.oauthAccount.emailAddress // empty'"'"' "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" 2>/dev/null)'
 
-if grep -Fxq -- "$MARK_LINE" "$TARGET" && ! grep -Fxq -- "$ORIG_LINE" "$TARGET"; then
+is_applied() {
+  ! grep -Fxq -- "$ORIG_LINE" "$TARGET" || return 1
+  if grep -Fxq -- "$MARK_LINE" "$TARGET"; then
+    return 0
+  fi
+  grep -Fq -- '.oauthAccount.emailAddress' "$TARGET" \
+    && grep -Fq -- 'rate-limits.json' "$TARGET" \
+    && grep -Fq -- 'account:' "$TARGET"
+}
+
+if is_applied; then
   say "이미 적용됨: $TARGET"
   exit 0
 fi

@@ -229,3 +229,45 @@ test("모델과 effort를 Git 브랜치 다음 배지로 합쳐 표시하고 eff
   assert.equal(stripAnsi(noEffort.stdout).trim(), "Gemini 2.5 Pro");
   assert.ok(noEffort.stdout.includes("\x1b[48;2;186;194;222;38;2;30;30;46;1m Gemini 2.5 Pro \x1b[0m"));
 });
+
+test("구버전 상태 파일(첫 줄에 offset만 있는 파일)을 읽고 새 형식으로 업그레이드한다", { skip: !hasJq }, () => {
+  const home = mkdtempSync(join(tmpdir(), "agy-sl-legacy-"));
+  try {
+    const transcript_path = join(home, "transcript.jsonl");
+    const content = `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", input_tokens: 50, cache_read_tokens: 50 })}\n`;
+    writeFileSync(transcript_path, content);
+    const cacheDir = join(home, ".gemini", "antigravity-cli", "cache", "statusline-hit");
+    mkdirSync(cacheDir, { recursive: true });
+    const stateFile = join(cacheDir, "conv-legacy.txt");
+    writeFileSync(stateFile, `${Buffer.byteLength(content)}\n1 50 50\n`);
+
+    const res = runStatusline({ conversation_id: "conv-legacy", transcript_path }, { env: { HOME: home } });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(stripAnsi(res.stdout).trim(), "- / 100% hit");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("git worktree(.git 파일의 gitdir 참조) 및 detached HEAD를 처리한다", { skip: !hasJq || !hasGit }, () => {
+  const root = mkdtempSync(join(tmpdir(), "agy-sl-wt-"));
+  try {
+    const mainRepo = join(root, "main");
+    const wtDir = join(root, "wt");
+    const email = ["tester", "example.invalid"].join("@");
+    spawnSync("git", ["init", "-b", "main", mainRepo], { encoding: "utf8" });
+    spawnSync("git", ["-C", mainRepo, "-c", "user.name=tester", "-c", `user.email=${email}`, "commit", "--allow-empty", "-m", "init"], { encoding: "utf8" });
+    spawnSync("git", ["-C", mainRepo, "worktree", "add", "-b", "feat/wt", wtDir], { encoding: "utf8" });
+
+    const wtRes = runStatusline({ workspace: { current_dir: wtDir }, model: { display_name: "Gemini 2.5 Pro" } });
+    assert.equal(wtRes.status, 0, wtRes.stderr);
+    assert.match(stripAnsi(wtRes.stdout), /feat\/wt/);
+
+    spawnSync("git", ["-C", wtDir, "checkout", "--detach"], { encoding: "utf8" });
+    const detachedRes = runStatusline({ workspace: { current_dir: wtDir }, model: { display_name: "Gemini 2.5 Pro" } });
+    assert.equal(detachedRes.status, 0, detachedRes.stderr);
+    assert.equal(stripAnsi(detachedRes.stdout).trim(), "Gemini 2.5 Pro");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
