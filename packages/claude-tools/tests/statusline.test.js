@@ -10,9 +10,8 @@ const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = join(PKG, "statusline", "statusline-command.sh");
 const PATCH = join(PKG, "..", "herdr-tools", "extensions", "statusline-patch", "patch-statusline.sh");
 const hasJq = spawnSync("jq", ["--version"]).status === 0;
-const hasBc = spawnSync("bc", ["--version"]).status === 0;
 const hasGit = spawnSync("git", ["--version"]).status === 0;
-const skip = !hasJq || !hasBc;
+const skip = !hasJq;
 const EMAIL = ["test", "example.invalid"].join("@");
 
 function stripAnsi(s) {
@@ -233,4 +232,74 @@ test("herdr-tools 상태줄 패치가 저장소 사본을 이미 적용된 것�
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("구버전 상태 파일(첫 줄에 offset만 있는 파일)을 읽고 새 형식으로 업그레이드한다", { skip }, () => {
+  const home = mkdtempSync(join(tmpdir(), "claude-sl-legacy-"));
+  try {
+    const transcript_path = join(home, "legacy.jsonl");
+    const content = line("m1", usage(0, 50, 50));
+    writeFileSync(transcript_path, content);
+    const cacheDir = join(home, ".claude", "state", "cache-hit");
+    mkdirSync(cacheDir, { recursive: true });
+    const stateFile = join(cacheDir, "legacy.txt");
+    writeFileSync(stateFile, `${Buffer.byteLength(content)}\nm1 50 100\n`);
+
+    const out = stripAnsi(runStatusline({ ...dir("a"), transcript_path }, { env: { HOME: home } })).trim();
+    assert.equal(out, "- / 50% hit");
+    assert.equal(readFileSync(stateFile, "utf8").split("\n")[0], `${Buffer.byteLength(content)} 50`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("git worktree(.git 파일의 gitdir 참조) 및 detached HEAD를 처리한다", { skip: skip || !hasGit }, () => {
+  const root = mkdtempSync(join(tmpdir(), "claude-sl-wt-"));
+  try {
+    const mainRepo = join(root, "main");
+    const wtDir = join(root, "wt");
+    spawnSync("git", ["init", "-b", "main", mainRepo], { encoding: "utf8" });
+    spawnSync("git", ["-C", mainRepo, "-c", "user.name=tester", "-c", `user.email=${EMAIL}`, "commit", "--allow-empty", "-m", "init"], { encoding: "utf8" });
+    spawnSync("git", ["-C", mainRepo, "worktree", "add", "-b", "feat/wt", wtDir], { encoding: "utf8" });
+
+    const wtOut = stripAnsi(runStatusline({ workspace: { current_dir: wtDir }, model: { display_name: "Opus 5.6" } }));
+    assert.equal(wtOut, " feat/wt  Opus 5.6 \n");
+
+    spawnSync("git", ["-C", wtDir, "checkout", "--detach"], { encoding: "utf8" });
+    const detachedOut = stripAnsi(runStatusline({ workspace: { current_dir: wtDir }, model: { display_name: "Opus 5.6" } }));
+    assert.equal(detachedOut, " Opus 5.6 \n");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("비객체 prev 캐시·필드 타입 오류·배열 입력에도 상태줄이 깨지지 않고 나머지 배지를 유지한다", { skip }, () => {
+  const fileOf = (home) => join(home, ".claude", "state", "rate-limits-by-account", ".claude.json");
+  for (const brokenPrev of ["[]", "null", '{"five_hour":5}']) {
+    const out = stripAnsi(runStatusline(
+      { ...dir("a"), model: { display_name: "Opus 5.6" }, rate_limits: { five_hour: { used_percentage: 10 } } },
+      {
+        setup: (home) => {
+          mkdirSync(dirname(fileOf(home)), { recursive: true });
+          writeFileSync(fileOf(home), brokenPrev);
+        },
+      },
+    )).trim();
+    assert.match(out, /Opus 5\.6/);
+    assert.match(out, /10%/);
+  }
+
+  const badField = stripAnsi(runStatusline({
+    ...dir("a"),
+    model: { display_name: "Opus 5.6" },
+    context_window: { used_percentage: "bad" },
+  })).trim();
+  assert.equal(badField, "Opus 5.6");
+
+  const arrayEffort = stripAnsi(runStatusline({
+    ...dir("a"),
+    model: { display_name: "Opus 5.6" },
+    effort: { level: ["a", "echo", "injected"] },
+  })).trim();
+  assert.equal(arrayEffort, "Opus 5.6");
 });

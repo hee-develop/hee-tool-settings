@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -228,4 +228,70 @@ test("모델과 effort를 Git 브랜치 다음 배지로 합쳐 표시하고 eff
   const noEffort = runStatusline({ model: { display_name: "Gemini 2.5 Pro" }, effort: { level: "off" } });
   assert.equal(stripAnsi(noEffort.stdout).trim(), "Gemini 2.5 Pro");
   assert.ok(noEffort.stdout.includes("\x1b[48;2;186;194;222;38;2;30;30;46;1m Gemini 2.5 Pro \x1b[0m"));
+});
+
+test("구버전 상태 파일(첫 줄에 offset만 있는 파일)을 읽고 새 형식으로 업그레이드한다", { skip: !hasJq }, () => {
+  const home = mkdtempSync(join(tmpdir(), "agy-sl-legacy-"));
+  try {
+    const transcript_path = join(home, "transcript.jsonl");
+    const content = `${JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", input_tokens: 50, cache_read_tokens: 50 })}\n`;
+    writeFileSync(transcript_path, content);
+    const cacheDir = join(home, ".gemini", "antigravity-cli", "cache", "statusline-hit");
+    mkdirSync(cacheDir, { recursive: true });
+    const stateFile = join(cacheDir, "conv-legacy.txt");
+    writeFileSync(stateFile, `${Buffer.byteLength(content)}\n1 50 50\n`);
+
+    const res = runStatusline({ conversation_id: "conv-legacy", transcript_path }, { env: { HOME: home } });
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(stripAnsi(res.stdout).trim(), "- / 100% hit");
+    assert.equal(readFileSync(stateFile, "utf8").split("\n")[0], `${Buffer.byteLength(content)} 100`);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("git worktree(.git 파일의 gitdir 참조) 및 detached HEAD를 처리한다", { skip: !hasJq || !hasGit }, () => {
+  const root = mkdtempSync(join(tmpdir(), "agy-sl-wt-"));
+  try {
+    const mainRepo = join(root, "main");
+    const wtDir = join(root, "wt");
+    const email = ["tester", "example.invalid"].join("@");
+    spawnSync("git", ["init", "-b", "main", mainRepo], { encoding: "utf8" });
+    spawnSync("git", ["-C", mainRepo, "-c", "user.name=tester", "-c", `user.email=${email}`, "commit", "--allow-empty", "-m", "init"], { encoding: "utf8" });
+    spawnSync("git", ["-C", mainRepo, "worktree", "add", "-b", "feat/wt", wtDir], { encoding: "utf8" });
+
+    const wtRes = runStatusline({ workspace: { current_dir: wtDir }, model: { display_name: "Gemini 2.5 Pro" } });
+    assert.equal(wtRes.status, 0, wtRes.stderr);
+    assert.match(stripAnsi(wtRes.stdout), /feat\/wt/);
+
+    spawnSync("git", ["-C", wtDir, "checkout", "--detach"], { encoding: "utf8" });
+    const detachedRes = runStatusline({ workspace: { current_dir: wtDir }, model: { display_name: "Gemini 2.5 Pro" } });
+    assert.equal(detachedRes.status, 0, detachedRes.stderr);
+    assert.equal(stripAnsi(detachedRes.stdout).trim(), "Gemini 2.5 Pro");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("필드 타입 오류(used_percentage: 'bad')에도 다른 배지를 유지하고, 개행 없는 health.line을 표시한다", { skip: !hasJq }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-sl-robust-"));
+  try {
+    const vault = join(dir, "vault");
+    mkdirSync(join(vault, "store"), { recursive: true });
+    writeFileSync(join(vault, "store", "health.line"), "heka 점검 필요: 개행 없음");
+    const res = spawnSync("bash", [SCRIPT], {
+      input: JSON.stringify({
+        model: { display_name: "Gemini 2.5 Pro" },
+        context_window: { used_percentage: "bad" },
+      }),
+      env: { ...process.env, HOME: dir, HEKA_VAULT: vault, COLUMNS: "200" },
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const plain = stripAnsi(res.stdout).trim();
+    assert.ok(plain.includes("heka ✗ 개행 없음"));
+    assert.ok(plain.includes("Gemini 2.5 Pro"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
