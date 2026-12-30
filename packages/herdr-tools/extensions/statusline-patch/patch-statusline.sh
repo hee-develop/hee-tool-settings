@@ -62,9 +62,10 @@ is_applied() {
   if grep -Fxq -- "$MARK_LINE" "$TARGET"; then
     return 0
   fi
-  grep -Fq -- '.oauthAccount.emailAddress' "$TARGET" \
-    && grep -Fq -- 'rate-limits.json' "$TARGET" \
-    && grep -Fq -- 'account:' "$TARGET"
+  code=$(grep -v '^[[:space:]]*#' "$TARGET" || true)
+  printf '%s\n' "$code" | grep -Fq -- '.oauthAccount.emailAddress' \
+    && printf '%s\n' "$code" | grep -Fq -- 'rate-limits.json' \
+    && printf '%s\n' "$code" | grep -Fq -- '{updated_at: $now, account: $acc}'
 }
 
 if is_applied; then

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -244,6 +244,7 @@ test("구버전 상태 파일(첫 줄에 offset만 있는 파일)을 읽고 새 
     const res = runStatusline({ conversation_id: "conv-legacy", transcript_path }, { env: { HOME: home } });
     assert.equal(res.status, 0, res.stderr);
     assert.equal(stripAnsi(res.stdout).trim(), "- / 100% hit");
+    assert.equal(readFileSync(stateFile, "utf8").split("\n")[0], `${Buffer.byteLength(content)} 100`);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -269,5 +270,28 @@ test("git worktree(.git 파일의 gitdir 참조) 및 detached HEAD를 처리한�
     assert.equal(stripAnsi(detachedRes.stdout).trim(), "Gemini 2.5 Pro");
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("필드 타입 오류(used_percentage: 'bad')에도 다른 배지를 유지하고, 개행 없는 health.line을 표시한다", { skip: !hasJq }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "agy-sl-robust-"));
+  try {
+    const vault = join(dir, "vault");
+    mkdirSync(join(vault, "store"), { recursive: true });
+    writeFileSync(join(vault, "store", "health.line"), "heka 점검 필요: 개행 없음");
+    const res = spawnSync("bash", [SCRIPT], {
+      input: JSON.stringify({
+        model: { display_name: "Gemini 2.5 Pro" },
+        context_window: { used_percentage: "bad" },
+      }),
+      env: { ...process.env, HOME: dir, HEKA_VAULT: vault, COLUMNS: "200" },
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const plain = stripAnsi(res.stdout).trim();
+    assert.ok(plain.includes("heka ✗ 개행 없음"));
+    assert.ok(plain.includes("Gemini 2.5 Pro"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

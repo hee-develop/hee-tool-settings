@@ -12,7 +12,7 @@ Antigravity CLI(`agy`) 하단 상태줄에 Git 브랜치, 모델+effort, 컨텍�
 | 순서 | 항목 | 표시 내용 | 데이터 출처 |
 | --- | --- | --- | --- |
 | 0 | heka 건강 경보 (선택) | `heka ✗ <요약>` (최대 28자, `heka 점검 필요: ` 접두어·쉼표 뒤 제외) | `${HEKA_VAULT:-$HOME/heka-vault}/store/health.line` (파일이 비어 있지 않을 때만 표시) |
-| 1 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `.vcs.branch`, 없으면 `git -C <cwd> rev-parse --abbrev-ref HEAD` |
+| 1 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `.vcs.branch`, 없으면 `.git/HEAD` 직접 조회 (reftable 등 특수 형식일 때만 `git -C <cwd> rev-parse --abbrev-ref HEAD` 폴백) |
 | 2 | 모델 + effort | `<모델명> <effort>` (괄호 표기 제거, 강도가 높을수록 진한 파랑, effort가 없으면 모델명만 밝은 회색) | `.model.display_name`, `.effort.level` (없으면 `.model.effort` 또는 모델명 끝 괄호의 effort) |
 | 3 | 컨텍스트 사용량 | `<퍼센트>% @ <크기>` (예: `200000` -> `200K`, `1048576` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
 | 4 | 캐시 히트율 | `<마지막 요청>% / <세션 누적>% hit` (마지막 요청 값이 없으면 `-`, 누적 값이 없으면 앞의 값만) | `.context_window.current_usage`, `.transcript_path` 파일의 `input_tokens`·`cache_read_tokens` |
@@ -27,9 +27,8 @@ Antigravity CLI(`agy`) 하단 상태줄에 Git 브랜치, 모델+effort, 컨텍�
 ## 요구사항
 
 - `bash`
-- `jq` (`JQ_BIN` 환경변수 또는 `PATH` 내 `jq`, `/usr/bin/jq`)
-- `awk`
-- `git` (선택: JSON에 `vcs.branch`가 없을 때 브랜치 조회용)
+- `jq` (`JQ_BIN` 환경변수 또는 `PATH` 내 `jq`, `/usr/bin/jq` — 단일 호출과 bash 내장 연산으로 처리)
+- `git` (선택: JSON에 `vcs.branch`가 없고 `.git/HEAD` 직접 조회가 불가능할 때 폴백)
 
 ## 설치와 되돌리기
 

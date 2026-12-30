@@ -272,3 +272,34 @@ test("git worktree(.git 파일의 gitdir 참조) 및 detached HEAD를 처리한�
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("비객체 prev 캐시·필드 타입 오류·배열 입력에도 상태줄이 깨지지 않고 나머지 배지를 유지한다", { skip }, () => {
+  const fileOf = (home) => join(home, ".claude", "state", "rate-limits-by-account", ".claude.json");
+  for (const brokenPrev of ["[]", "null", '{"five_hour":5}']) {
+    const out = stripAnsi(runStatusline(
+      { ...dir("a"), model: { display_name: "Opus 5.6" }, rate_limits: { five_hour: { used_percentage: 10 } } },
+      {
+        setup: (home) => {
+          mkdirSync(dirname(fileOf(home)), { recursive: true });
+          writeFileSync(fileOf(home), brokenPrev);
+        },
+      },
+    )).trim();
+    assert.match(out, /Opus 5\.6/);
+    assert.match(out, /10%/);
+  }
+
+  const badField = stripAnsi(runStatusline({
+    ...dir("a"),
+    model: { display_name: "Opus 5.6" },
+    context_window: { used_percentage: "bad" },
+  })).trim();
+  assert.equal(badField, "Opus 5.6");
+
+  const arrayEffort = stripAnsi(runStatusline({
+    ...dir("a"),
+    model: { display_name: "Opus 5.6" },
+    effort: { level: ["a", "echo", "injected"] },
+  })).trim();
+  assert.equal(arrayEffort, "Opus 5.6");
+});

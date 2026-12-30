@@ -18,6 +18,8 @@ conv_id=""
 
 if [ -x "$JQ_BIN" ]; then
   parsed=$("$JQ_BIN" -r '
+    def str: if type == "string" then . else "" end;
+
     def fmt_size:
       if . >= 1000000 then
         ((. / 100000) | round) as $d
@@ -66,35 +68,36 @@ if [ -x "$JQ_BIN" ]; then
           | first
         end;
 
-    (.model.display_name // "") as $raw_model
-    | (.effort.level // .model.effort // "" | tostring | ascii_downcase) as $raw_effort
-    | (if ($raw_effort | test("^(low|medium|high|xhigh|extra|max)$")) then $raw_effort
-       elif ($raw_model | test("\\((low|medium|high|xhigh|extra|max)\\)\\s*$"; "i")) then
-         ($raw_model | capture("\\((?<e>low|medium|high|xhigh|extra|max)\\)\\s*$"; "i") | .e | ascii_downcase)
-       else "" end) as $effort
-    | ($raw_model | sub(" *\\(.*\\)$"; "")) as $model_name
-    | pick_quota($raw_model) as $q
-    | (if .context_window.used_percentage != null then
+    (try (.model.display_name // "") catch "" | str) as $raw_model
+    | (try ((.effort.level // .model.effort // "" | tostring | ascii_downcase) as $raw_effort
+        | if ($raw_effort | test("^(low|medium|high|xhigh|extra|max)$")) then $raw_effort
+          elif ($raw_model | test("\\((low|medium|high|xhigh|extra|max)\\)\\s*$"; "i")) then
+            ($raw_model | capture("\\((?<e>low|medium|high|xhigh|extra|max)\\)\\s*$"; "i") | .e | ascii_downcase)
+          else "" end) catch "") as $effort
+    | (try ($raw_model | sub(" *\\(.*\\)$"; "")) catch "") as $model_name
+    | (try pick_quota($raw_model) catch null) as $q
+    | (try (if .context_window.used_percentage != null then
          "\(.context_window.used_percentage | round)%\(if (.context_window.context_window_size // 0) > 0 then " @ " + (.context_window.context_window_size | fmt_size) else "" end)"
-       else "" end) as $ctx_text
-    | (if $q != null then
+       else "" end) catch "") as $ctx_text
+    | (try (if $q != null then
          (((1 - $q.value.remaining_fraction) * 100 | if . < 0 then 0 elif . > 100 then 100 else . end | round | tostring) + "%")
          + (if $q.value.reset_in_seconds != null then ($q.value.reset_in_seconds | fmt_reset) else "" end)
-       else "" end) as $quota_label
+       else "" end) catch "") as $quota_label
     # 마지막 요청의 캐시 히트율(%). input_tokens 는 캐시에서 읽은 토큰을 뺀 값이다. 첫 응답 전에는 current_usage 가 null
-    | (.context_window.current_usage // {}) as $u
-    | ($u.cache_read_input_tokens // 0) as $read
-    | ($read + ($u.input_tokens // 0) + ($u.cache_creation_input_tokens // 0)) as $total
-    | "model_name=" + ($model_name | @sh),
-      "effort_level=" + ($effort | @sh),
-      "cwd=" + ((.workspace.current_dir // .cwd // "") | @sh),
-      "ctx_text=" + ($ctx_text | @sh),
-      "quota_label=" + ($quota_label | @sh),
-      "vcs_branch=" + ((.vcs.branch // "") | @sh),
-      "term_width=" + ((if (.terminal_width // 0) > 0 then (.terminal_width | tostring) else "" end) | @sh),
-      "cache_hit=" + ((if $total > 0 then ($read * 100 / $total | round | tostring) else "" end) | @sh),
-      "transcript=" + ((.transcript_path // "") | @sh),
-      "conv_id=" + ((.conversation_id // "") | @sh)
+    | (try ((.context_window.current_usage // {}) as $u
+        | ($u.cache_read_input_tokens // 0) as $read
+        | ($read + ($u.input_tokens // 0) + ($u.cache_creation_input_tokens // 0)) as $total
+        | if $total > 0 then ($read * 100 / $total | round | tostring) else "" end) catch "") as $cache_hit
+    | "model_name=" + ($model_name | str | @sh),
+      "effort_level=" + ($effort | str | @sh),
+      "cwd=" + ((try (.workspace.current_dir // .cwd // "") catch "") | str | @sh),
+      "ctx_text=" + ($ctx_text | str | @sh),
+      "quota_label=" + ($quota_label | str | @sh),
+      "vcs_branch=" + ((try (.vcs.branch // "") catch "") | str | @sh),
+      "term_width=" + ((try (if (.terminal_width // 0) > 0 then (.terminal_width | tostring) else "" end) catch "") | str | @sh),
+      "cache_hit=" + ($cache_hit | str | @sh),
+      "transcript=" + ((try (.transcript_path // "") catch "") | str | @sh),
+      "conv_id=" + ((try (.conversation_id // "") catch "") | str | @sh)
   ' 2>/dev/null)
   if [ -n "$parsed" ]; then
     eval "$parsed"
@@ -111,7 +114,7 @@ read_git_branch() {
       head_file="$dir/.git/HEAD"
       break
     elif [ -f "$dir/.git" ]; then
-      IFS= read -r gitdir < "$dir/.git" 2>/dev/null || gitdir=""
+      IFS= read -r gitdir < "$dir/.git" 2>/dev/null || true
       gitdir="${gitdir%$'\r'}"
       case "$gitdir" in
         "gitdir: "*)
@@ -130,7 +133,7 @@ read_git_branch() {
     dir="$parent"
   done
   [ -r "$head_file" ] || return 0
-  IFS= read -r head_line < "$head_file" 2>/dev/null || return 0
+  IFS= read -r head_line < "$head_file" 2>/dev/null || true
   case "$head_line" in
     "ref: refs/heads/.invalid")
       git_branch=$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
@@ -173,7 +176,7 @@ session_cache_hit() {
   [ -r "$file" ] || return 0
   case "$id" in ''|*[!A-Za-z0-9_-]*) return 0 ;; esac
   state="$dir/$id.txt"
-  size=$(stat -f %z "$file" 2>/dev/null || wc -c < "$file")
+  size=$(/usr/bin/stat -f %z "$file" 2>/dev/null || wc -c < "$file")
   size=$((size))
   if [ -f "$state" ]; then
     IFS=' ' read -r offset cached_hit < "$state"
@@ -256,7 +259,8 @@ add_badge() {
 # 0. heka 건강 경보 (~/heka-vault/store/health.line 에 문구가 있을 때만, 진빨강 배경 + 흰 굵은 글씨)
 heka_health_file="${HEKA_VAULT:-$HOME/heka-vault}/store/health.line"
 if [ -s "$heka_health_file" ]; then
-  IFS= read -r heka_health < "$heka_health_file" 2>/dev/null || heka_health=""
+  heka_health=""
+  IFS= read -r heka_health < "$heka_health_file" 2>/dev/null || true
   heka_health="${heka_health#heka 점검 필요:}"
   while [ "${heka_health# }" != "$heka_health" ]; do heka_health="${heka_health# }"; done
   heka_health="${heka_health%%,*}"

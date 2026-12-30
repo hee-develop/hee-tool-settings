@@ -17,7 +17,7 @@ Claude Code 하단 상태줄에 Git 브랜치, 모델, effort, 컨텍스트 사�
 | --- | --- | --- | --- |
 | 1 | 설정 폴더 표시 | 이메일 ID (`@` 앞부분), 못 읽으면 `CUSTOMED` | `CLAUDE_CONFIG_DIR`이 `$HOME/.claude`와 다를 때 `$CLAUDE_CONFIG_DIR/.claude.json`의 `.oauthAccount.emailAddress` |
 | 2 | heka 건강 경보 (선택) | `heka ✗ <요약>` (최대 28자, `heka 점검 필요: ` 접두어·쉼표 뒤 제외) | `${HEKA_VAULT:-$HOME/heka-vault}/store/health.line` (파일이 비어 있지 않을 때만) |
-| 3 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | `git -C <작업 폴더> rev-parse --abbrev-ref HEAD` |
+| 3 | Git 브랜치 | 브랜치명 (`HEAD`는 생략) | 워크스페이스의 `.git/HEAD` 직접 조회 (reftable 등 특수 형식일 때만 `git -C <작업 폴더> rev-parse --abbrev-ref HEAD` 폴백) |
 | 4 | 모델 + effort | `<모델명> <effort>` (예: `Opus 5.6 high`, 모델명의 괄호 표기 제거). 배경은 effort 색(`low`, `medium`, `high`, `xhigh`, `max` 순으로 진한 보라), effort가 없으면 모델명만 회색 | `.model.display_name`, `.effort.level` |
 | 5 | 컨텍스트 사용량 | `<퍼센트>% @ <크기>` (예: `200000` -> `200K`, `1000000` -> `1M`) | `.context_window.used_percentage`, `.context_window.context_window_size` |
 | 6 | 캐시 히트율 | `<마지막 요청>% / <세션 누적>% hit` (마지막 요청 값이 없으면 `-`, 누적 값이 없으면 앞의 값만) | `.context_window.current_usage`, `.transcript_path` 파일의 `message.usage` |
@@ -50,10 +50,8 @@ Catppuccin 계열 파스텔을 쓰고, 빨강은 heka 경보에만 씁니다.
 ## 요구사항
 
 - `bash`
-- `jq`
-- `awk` (캐시 히트율 계산)
-- `bc` (컨텍스트 크기의 `K`/`M` 표기)
-- `git` (브랜치 조회)
+- `jq` (단일 호출로 입력 파싱·포맷·캐시 계산, bash 내장 연산과 함께 사용)
+- `git` (선택: reftable 등 `.git/HEAD` 직접 조회가 불가능할 때 폴백)
 
 ## 설치와 되돌리기
 

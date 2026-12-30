@@ -301,14 +301,27 @@ test("패치된 스크립트 실행: 캐시에 account 기록(CLAUDE_CONFIG_DIR 
 
 test("단일 jq 통합 형태 상태줄 스크립트는 --check에서 이미 적용됨(0)을 반환한다", () => {
   const singleJq = String.raw`#!/bin/bash
-parsed=$(jq -r '.oauthAccount.emailAddress // "" | @sh' 2>/dev/null)
+parsed=$(jq -r '.oauthAccount.emailAddress // "" | (.rate_limits + {updated_at: $now, account: $acc} | tojson)' 2>/dev/null)
 rate_cache="$HOME/.claude/state/rate-limits.json"
-# account: $acc
 `;
   const f = fixture(singleJq);
   try {
     const r = run(f.home, "--check");
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /이미 적용됨/);
+  } finally { f.cleanup(); }
+});
+
+test("주석에만 키워드가 들어 있는 가짜 파일은 --check에서 2(알 수 없는 내용)를 반환한다", () => {
+  const commentOnly = String.raw`#!/bin/bash
+# .oauthAccount.emailAddress
+# rate-limits.json
+# {updated_at: $now, account: $acc}
+echo "not patched"
+`;
+  const f = fixture(commentOnly);
+  try {
+    const r = run(f.home, "--check");
+    assert.equal(r.status, 2, r.stdout + r.stderr);
   } finally { f.cleanup(); }
 });

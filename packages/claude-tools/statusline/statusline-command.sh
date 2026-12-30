@@ -40,6 +40,8 @@ if [ -x "$JQ_BIN" ]; then
   fi
 
   parsed=$("$JQ_BIN" -r "${jq_file_args[@]}" --argjson need_custom "$need_custom" '
+    def str: if type == "string" then . else "" end;
+
     def fmt_size:
       if . >= 1000000 then
         ((. / 100000) | round) as $d
@@ -62,26 +64,26 @@ if [ -x "$JQ_BIN" ]; then
          (try ($cfg | fromjson | .oauthAccount.emailAddress // "") catch "")
        else "" end) as $email
     | (now | floor) as $now
-    | (.model.display_name // "" | sub(" *\\(.*\\)$"; "")) as $model_name
-    | (if .context_window.used_percentage != null then
+    | (try (.model.display_name // "" | sub(" *\\(.*\\)$"; "")) catch "") as $model_name
+    | (try (if .context_window.used_percentage != null then
          "\(.context_window.used_percentage | round)%\(if (.context_window.context_window_size // 0) > 0 then " @ " + (.context_window.context_window_size | fmt_size) else "" end)"
-       else "" end) as $ctx_text
-    | (.context_window.current_usage // null) as $u
-    | (if $u != null then
-         ($u.cache_read_input_tokens // 0) as $r
-         | ($r + ($u.input_tokens // 0) + ($u.cache_creation_input_tokens // 0)) as $t
-         | if $t > 0 then ($r * 100 / $t | round | tostring) else "" end
-       else "" end) as $cache_hit
-    | (if .rate_limits.five_hour.used_percentage != null then
+       else "" end) catch "") as $ctx_text
+    | (try ((.context_window.current_usage // null) as $u
+         | if $u != null then
+             ($u.cache_read_input_tokens // 0) as $r
+             | ($r + ($u.input_tokens // 0) + ($u.cache_creation_input_tokens // 0)) as $t
+             | if $t > 0 then ($r * 100 / $t | round | tostring) else "" end
+           else "" end) catch "") as $cache_hit
+    | (try (if .rate_limits.five_hour.used_percentage != null then
          "\(.rate_limits.five_hour.used_percentage | round)%\(if .rate_limits.five_hour.resets_at != null then
            ((.rate_limits.five_hour.resets_at - $now) | floor) as $rem
            | if $rem > 0 then " / ~\($rem / 60 | floor)m" else "" end
          else "" end)"
-       else "" end) as $rate_label
-    | (if $has_rl then
+       else "" end) catch "") as $rate_label
+    | (try (if $has_rl then
          (if $email == "" then null else $email end) as $acc
          | (.rate_limits + {updated_at: $now, account: $acc} | tojson) as $rc
-         | (try ($prev | fromjson | select(type == "object")) catch null) as $pv
+         | (try ($prev | fromjson) catch null | if type == "object" then . else null end) as $pv
          | (if $pv != null and $pv.account == $acc then $pv else {} end) as $p
          | .rate_limits as $r
          | newer($r.five_hour; $p.five_hour) as $h
@@ -93,17 +95,17 @@ if [ -x "$JQ_BIN" ]; then
              account: $acc
            } | tojson) as $ac
          | [$rc, $ac]
-       else ["", ""] end) as $caches
-    | "model_name=" + ($model_name | @sh),
-      "effort_level=" + ((.effort.level // "") | @sh),
-      "cwd=" + ((.workspace.current_dir // "") | @sh),
-      "ctx_text=" + ($ctx_text | @sh),
-      "cache_hit=" + ($cache_hit | @sh),
-      "transcript=" + ((.transcript_path // "") | @sh),
-      "rate_label=" + ($rate_label | @sh),
-      "custom_email=" + ($email | @sh),
-      "rate_cache_json=" + ($caches[0] | @sh),
-      "account_cache_json=" + ($caches[1] | @sh)
+       else ["", ""] end) catch ["", ""]) as $caches
+    | "model_name=" + ($model_name | str | @sh),
+      "effort_level=" + ((try (.effort.level // "") catch "") | str | @sh),
+      "cwd=" + ((try (.workspace.current_dir // "") catch "") | str | @sh),
+      "ctx_text=" + ($ctx_text | str | @sh),
+      "cache_hit=" + ($cache_hit | str | @sh),
+      "transcript=" + ((try (.transcript_path // "") catch "") | str | @sh),
+      "rate_label=" + ($rate_label | str | @sh),
+      "custom_email=" + ($email | str | @sh),
+      "rate_cache_json=" + ($caches[0] | str | @sh),
+      "account_cache_json=" + ($caches[1] | str | @sh)
   ' 2>/dev/null)
   if [ -n "$parsed" ]; then
     eval "$parsed"
@@ -136,7 +138,7 @@ read_git_branch() {
       head_file="$dir/.git/HEAD"
       break
     elif [ -f "$dir/.git" ]; then
-      IFS= read -r gitdir < "$dir/.git" 2>/dev/null || gitdir=""
+      IFS= read -r gitdir < "$dir/.git" 2>/dev/null || true
       gitdir="${gitdir%$'\r'}"
       case "$gitdir" in
         "gitdir: "*)
@@ -155,7 +157,7 @@ read_git_branch() {
     dir="$parent"
   done
   [ -r "$head_file" ] || return 0
-  IFS= read -r head_line < "$head_file" 2>/dev/null || return 0
+  IFS= read -r head_line < "$head_file" 2>/dev/null || true
   case "$head_line" in
     "ref: refs/heads/.invalid")
       git_branch=$(git -C "$1" rev-parse --abbrev-ref HEAD 2>/dev/null || true)
@@ -195,7 +197,7 @@ session_cache_hit() {
   [ -r "$file" ] || return 0
   name="${file##*/}"
   state="$dir/${name%.jsonl}.txt"
-  size=$(stat -f %z "$file" 2>/dev/null || wc -c < "$file")
+  size=$(/usr/bin/stat -f %z "$file" 2>/dev/null || wc -c < "$file")
   size=$((size))
   if [ -f "$state" ]; then
     IFS=' ' read -r offset cached_hit < "$state"
@@ -291,7 +293,8 @@ fi
 # 정상이면 파일이 비어 있어 아무것도 표시하지 않는다. 문구가 길면 첫 항목만 잘라 보여준다(전체는 파일에 있다).
 heka_health_file="${HEKA_VAULT:-$HOME/heka-vault}/store/health.line"
 if [ -s "$heka_health_file" ]; then
-  IFS= read -r heka_health < "$heka_health_file" 2>/dev/null || heka_health=""
+  heka_health=""
+  IFS= read -r heka_health < "$heka_health_file" 2>/dev/null || true
   heka_health="${heka_health#heka 점검 필요:}"
   while [ "${heka_health# }" != "$heka_health" ]; do heka_health="${heka_health# }"; done
   heka_health="${heka_health%%,*}"
