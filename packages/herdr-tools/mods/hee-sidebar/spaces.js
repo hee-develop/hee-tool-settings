@@ -435,7 +435,7 @@ export class SpaceList {
       });
     }
     const machineNames = [null, ...remote];
-    return machineNames.flatMap((m) => {
+    return machineNames.flatMap((m, mi) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       this.order.push(...mine.map(r => r.w.id));
       const repair = this.reconnecting[m];
@@ -444,6 +444,10 @@ export class SpaceList {
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
+      const divider = mi > 0 ? [div().id(`machine-divider-${m ?? "local"}`).h(2).flex_none()
+        .when(collapsed, el => el.mt(8).mb(2).mx(4))
+        .when(!collapsed, el => el.mt(10).mb(4).w_full())
+        .rounded(1).bg(t.input)] : [];
       const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(collapsed ? 26 : HEAD).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(FONT.hint).text_color(t.dim)
@@ -480,7 +484,7 @@ export class SpaceList {
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
         .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));
-      if (!collapsed && rebuilt) { before += 1; return [head]; }
+      if (!collapsed && rebuilt) { before += divider.length + 1; return [...divider, head]; }
       const cell = collapsed ? (el) => railCell(el, pad) : (el) => el;
       const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
         .child(div().text_size(FONT.hint).text_color(t.blocked).child("needs a login: run"))
@@ -490,7 +494,7 @@ export class SpaceList {
             .text_size(FONT.hint).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      let at = before + 1 + guidance.length;
+      let at = before + divider.length + 1 + guidance.length;
       const listed = mine.flatMap((r, i) => {
         if (folded) return [];
         const items = draw(r, i > 0);
@@ -498,7 +502,7 @@ export class SpaceList {
         at += items.length;
         return items;
       });
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? listed : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const items = [...divider, cell(head), ...guidance, ...(folded ? [] : mine.length ? listed : [loading(m) ? loadingRow(m) : cell(empty)])];
       before += items.length;
       return items;
     });
